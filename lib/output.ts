@@ -6,6 +6,7 @@ import type { PatternInstance } from "./evaluator";
 export interface JsonOptions {
   base?: number;          // added to offsets to produce `addr` (e.g. r2's baddr)
   maxEntries?: number;    // cap array entries (default: all)
+  shallow?: boolean;      // omit children, array entries and pointees
 }
 
 export interface TreeOptions extends JsonOptions {
@@ -56,22 +57,25 @@ export function patternToJson(inst: PatternInstance, p: Pattern, opts: JsonOptio
   };
   if (p.local) j.local = true;
   if (p.displayName !== undefined) j.displayName = p.displayName;
-  if (p.getColor() !== undefined) j.color = p.getColor();
+  const color = p.getColor();
+  if (color !== undefined) j.color = color;
   if (p.comment !== undefined) j.comment = p.comment;
   if (p.attrs && p.attrs.length) j.attributes = attributes(inst, p);
   if (p.section !== MAIN_SECTION && !p.local) j.section = p.section;
   if (p.kind === "bitfield_field") { j.bits = p.bits; j.bitOffset = p.bitPos % 8; }
   if (p.kind === "array") {
     const n = p.entryCount();
-    const max = opts.maxEntries !== undefined ? Math.min(n, opts.maxEntries) : n;
     j.count = n;
-    j.entries = [];
-    for (let i = 0; i < max; i++) j.entries.push(patternToJson(inst, p.entry(i)!, opts, "[" + i + "]"));
+    if (!opts.shallow) {
+      const max = opts.maxEntries !== undefined ? Math.min(n, opts.maxEntries) : n;
+      j.entries = [];
+      for (let i = 0; i < max; i++) j.entries.push(patternToJson(inst, p.entry(i)!, opts, "[" + i + "]"));
+    }
   } else if (p.kind === "pointer") {
     j.value = jsonValue(inst.value(p));
-    if (p.pointee) j.pointee = patternToJson(inst, p.pointee, opts);
+    if (!opts.shallow && p.pointee) j.pointee = patternToJson(inst, p.pointee, opts);
   } else if (p.isComposite()) {
-    j.children = (p.children || []).map((c) => patternToJson(inst, c, opts));
+    if (!opts.shallow) j.children = (p.children || []).map((c) => patternToJson(inst, c, opts));
     if (p.formatFn || p.transformFn) j.repr = inst.formatPattern(p);
   } else if (p.kind !== "padding") {
     j.value = jsonValue(inst.value(p));
@@ -137,18 +141,64 @@ export function dumpTree(inst: PatternInstance, print: (s: string) => void, opts
  * the top-level pattern down (array entries use their index).
  * Return false from `visit` to skip the children of a pattern.
  */
-export function walkPatterns(inst: PatternInstance, visit: (p: Pattern, path: string[]) => boolean | void, patterns = inst.patterns): void {
+export function walkPatterns(inst: PatternInstance, visit: (p: Pattern, path: string[]) => boolean | void, patterns = inst.patterns, range?: ByteRange): void {
   const walk = (p: Pattern, path: string[]) => {
     if (p.hidden) return;
     if (visit(p, path) === false) return;
     if (p.kind === "pointer") {
       if (p.pointee) walk(p.pointee, path.concat("deref"));
     } else if (p.kind === "array") {
-      const n = p.entryCount();
-      for (let i = 0; i < n; i++) walk(p.entry(i)!, path.concat(String(i)));
+      let first = 0, end = p.entryCount();
+      const proto = p.proto;
+      if (range && proto && !proto.isComposite() && proto.kind !== "pointer") {
+        if (!proto.size) return;
+        first = Math.max(0, Math.floor((range.start - proto.offset) / proto.size));
+        end = Math.min(end, Math.ceil((range.end - proto.offset) / proto.size));
+      }
+      for (let i = first; i < end; i++) walk(p.entry(i)!, path.concat(String(i)));
     } else if (p.isComposite() && !p.sealed) {
       for (const c of p.children || []) walk(c, path.concat(c.name));
     }
   };
   for (const p of patterns) walk(p, [p.name]);
+}
+
+interface ByteRange { start: number; end: number; }
+
+export interface PatternMatch extends ByteRange {
+  pattern: Pattern;
+  path: string[];
+}
+
+function byteRange(p: Pattern): ByteRange {
+  const mode = p.bitMode, order = mode?.order;
+  const nested = p.kind === "bitfield" && mode &&
+    (p.parent?.bitMode === mode || p.parent?.parent?.bitMode === mode);
+  if ((p.kind === "bitfield_field" || nested) && mode && order?.size) {
+    // The logical bit order can run in either direction within the stored bytes.
+    const shift = order.lsbFirst ? p.bitPos : order.size - p.bitPos - p.bits;
+    const first = Math.floor(shift / 8), end = Math.ceil((shift + p.bits) / 8);
+    if (!mode.be) return { start: mode.root + first, end: mode.root + end };
+    const limit = mode.root + Math.ceil(order.size / 8);
+    return { start: limit - end, end: limit - first };
+  }
+  return { start: p.offset, end: p.offset + p.size };
+}
+
+/** Visible patterns intersecting [start, end) in the main section, in tree order. */
+export function patternsInRange(inst: PatternInstance, start: number, end: number): PatternMatch[] {
+  if (end <= start) return [];
+  const matches: PatternMatch[] = [];
+  walkPatterns(inst, (pattern, path) => {
+    if (pattern.attr("highlight_hidden") || pattern.kind === "padding") return false;
+    if (!pattern.local && pattern.section === MAIN_SECTION && (pattern.kind !== "bitfield_field" || pattern.bits)) {
+      const bytes = byteRange(pattern);
+      if (bytes.start < bytes.end && bytes.start < end && bytes.end > start) {
+        matches.push({ pattern, path, ...bytes });
+      }
+    }
+    // A placed member or pointee can lie outside its parent's range or section.
+    return !pattern.sealed;
+  }, inst.patterns, { start, end });
+  return matches;
 }

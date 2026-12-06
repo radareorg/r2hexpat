@@ -38,6 +38,7 @@ Commands (all output goes through r2's console, so `~grep` and `|` work):
 | `hexpatp[?+=-ijl] ...` | build partial instances and masked search patterns (`hexpatp?` for help) |
 | `hexpatm [options] Type` | print a libmagic header decoder (`hexpatm?` for help) |
 | `hexpatt[j*] [options] [Type [address]\|pattern]` | view a type at an address or a loaded pattern as a tree, JSON or r2 commands (`hexpatt?` for help) |
+| `hexpatx[j] [length]` | colored hexdump or JSON field lookup at the current seek (`hexpatx?` for help) |
 | `hexpats [file]` | one-line summary (types with their field count, enums, functions, patterns, size) or the error, meant for status bars |
 | `hexpat?` | help |
 
@@ -117,6 +118,30 @@ exports. Apply it with `.hexpat-*`, including after unloading the patterns.
 `hexpat-` (or `hexpat- *`, with a space) unloads the pattern files.
 Projects with older `hexpat.<field>` flags or address metadata need a one-time
 manual cleanup of those annotations.
+
+## Pattern-colored hexdumps
+
+With the plugin loaded and a Game Boy ROM open in r2, run:
+
+```text
+e scr.color=3
+hexpat -q patterns/gameboy.hexpat
+hexpatx 32 @ 0x134
+hexpatxj @ 0x147
+```
+
+`hexpatx` reads the current r2 bytes, including cached writes, and colors
+the hex and ASCII columns from the loaded patterns. Its default length
+is the r2 block size. It honors `scr.color`, `hex.cols`, `hex.pairs`,
+`hex.addr`, `hex.bytes`, and `hex.ascii`. Colors come from pattern attributes
+or a stable palette. Among overlapping fields, the deepest field wins,
+then the smallest byte range, then the first field in tree order. Padding
+and hidden fields leave gaps.
+
+`hexpatxj` defaults to one byte and reports every matching pattern with its
+full path, byte range, decoded value and comment where available. Overlapping
+union members and bitfield fields appear together. Both commands use the
+loaded layout and leave flags and address metadata untouched.
 
 ## Search patterns
 

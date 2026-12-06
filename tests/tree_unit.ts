@@ -1,4 +1,4 @@
-import { compile, decodeType, BufferHost, dumpTree, toJson, patternColor } from "../lib/index";
+import { compile, decodeType, BufferHost, dumpTree, toJson, patternColor, patternsInRange, runHexpat } from "../lib/index";
 
 export function testTree(): void {
   const check = (ok: boolean, msg: string): void => { if (!ok) throw new Error("tree: " + msg); };
@@ -55,5 +55,34 @@ fn main() { std::assert(false, "type decoder must not call main"); };
     }
     check(failed, "invalid offset " + offset);
   }
+
+  const rangeData = new Uint8Array(1056);
+  rangeData[5] = 20;
+  const ranges = runHexpat(`
+struct Layout {
+  u16 first;
+  u8 secret [[hidden]];
+  u8 muted [[highlight_hidden]];
+  padding[1];
+  u8 *ptr : u8;
+  u8 placed @ 23;
+};
+bitfield Reversed {
+  high : 8;
+  low : 8;
+} [[bitfield_order(2, 16)]];
+Layout root @ 0;
+le Reversed reversed @ 12;
+be Reversed big @ 14;
+u8 bytes[1024] @ 32;
+`, new BufferHost(rangeData));
+  const paths = (start: number, end = start + 1) => patternsInRange(ranges, start, end).map((m) => m.path.join(".")).join(" ");
+  check(paths(1) === "root root.first", "range starts inside a field");
+  check(paths(2, 5) === "root", "hidden fields and padding leave gaps");
+  check(paths(20) === "root.ptr.deref" && paths(23) === "root.placed", "out-of-line fields");
+  check(paths(12) === "reversed reversed.low" && paths(13) === "reversed reversed.high", "ordered bitfield byte ranges");
+  check(paths(14) === "big big.high" && paths(15) === "big big.low", "ordered big-endian bitfield byte ranges");
+  check(paths(1054, 1056) === "bytes bytes.1022 bytes.1023" && paths(1056) === "", "lazy array window");
+  check(ranges.get("bytes")!.entries?.size === 2, "range lookup only materializes matching lazy entries");
   console.log("[test] Address-bound trees OK");
 }

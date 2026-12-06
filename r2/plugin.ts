@@ -3,9 +3,10 @@
  * plugin.ts - radare2 core plugin (r2js) running the hexpat library.
  * R2Host implements the library's HexpatHost interface on top of r2 commands.
  */
-import { compile, evaluate, decodeType, pragma, toJson, patternToJson, dumpTree, patternColor, walkPatterns,
-  HexpatHost, PatternError, PatternInstance, Pattern, SearchPattern } from "../lib/index";
+import { compile, evaluate, decodeType, pragma, toJson, patternToJson, dumpTree, patternColor, walkPatterns, patternsInRange,
+  HexpatHost, PatternError, PatternInstance, Pattern, PatternJson, PatternMatch, SearchPattern } from "../lib/index";
 import * as A from "../lib/ast";
+import { dumpHexView, fieldPath, matchColor } from "./hexview";
 
 /** Host accessing r2 I/O (`p8`/`wx`), translated by a base address. */
 export class R2Host implements HexpatHost {
@@ -74,7 +75,7 @@ export class R2Host implements HexpatHost {
 const VERSION = "0.3.0";
 
 const HELP = [
-  "Usage: hexpat[?+-jl*espmt] [args]  # ImHex pattern language",
+  "Usage: hexpat[?+-jl*espmtx] [args]  # ImHex pattern language",
   "| hexpat [-q] [-I dir] [file]  evaluate file (replacing the loaded ones) and show its patterns",
   "| hexpat                       show the patterns of the loaded files",
   "| hexpat+ [-I dir] file        evaluate file and add it to the loaded ones",
@@ -89,6 +90,7 @@ const HELP = [
   "| hexpatp[?+=-ijl] ...         create partial instances and masked search patterns (hexpatp? for help)",
   "| hexpatm [options] Type       print a libmagic decoder for a fixed type (hexpatm? for help)",
   "| hexpatt[j*] [options] [Type [address]|pattern]  view a type at an address or a loaded pattern as a tree",
+  "| hexpatx[j?] [length]         color a hexdump or inspect patterns at the current seek",
   "| hexpat?                      show this help",
   "| options: -q (evaluate only), -I dir (add #include / import search path)",
   "| file can be 'base64:<data>' to evaluate the encoded source instead of reading a file",
@@ -146,6 +148,13 @@ const TREE_HELP = [
   "| layouts: hexpat declarations, including data-dependent arrays; addresses honor base_address",
   "| examples: hexpatt -f demo/player.hexpat Player @ 0x100; hexpatt header",
   "| apply/remove flags: .hexpatt* Player @ 0x100; .hexpat-*",
+];
+
+const HEX_HELP = [
+  "Usage: hexpatx[j?] [length] [@ address]",
+  "| hexpatx [length]    hexdump colored by loaded patterns (default length: r2 block size)",
+  "| hexpatxj [length]   matching fields and decoded values as JSON (default length: one byte)",
+  "| hexpatx?            show this help",
 ];
 
 /** Collect output lines and print them through r_cons at once (so ~grep and | work). */
@@ -331,6 +340,57 @@ function treeCommand(tail: string, out: Out): void {
       dumpTree(instance, out.push, { base: host.baseAddress, color, patterns: targetPatterns(target) });
     }
     if (!targets.length) out.push("no patterns loaded, run 'hexpatt?' for help");
+  }
+}
+
+function hexViewCommand(tail: string, out: Out): void {
+  const json = tail.startsWith("j");
+  const expression = (json ? tail.slice(1) : tail).trim();
+  if (expression === "?" || expression === "-h" || expression === "--help") {
+    for (const line of HEX_HELP) out.push(line);
+    return;
+  }
+  const block = json ? undefined : r2.cmdj("bj");
+  const start = Number(r2.cmdj("?j $$")?.uint64);
+  const length = expression ? Number(r2.cmdj("?j " + expression)?.uint64) : json ? 1 : Number(block?.blocksize);
+  if (!Number.isSafeInteger(start) || start < 0) throw new Error("invalid seek address");
+  const end = start + length;
+  if (!Number.isSafeInteger(length) || length < 0 || !Number.isSafeInteger(end)) throw new Error("invalid hexdump length");
+  if (block?.blocksize_limit > 0 && length > block.blocksize_limit) throw new Error("hexdump length exceeds the max block size (bm)");
+
+  const color = json ? 0 : Number(r2.cmd("e scr.color").trim()) || 0;
+  const matches: PatternMatch[] = [];
+  const fields: (PatternJson & { file: string; path: string })[] = [];
+  for (const { instance, host, file } of json || color ? sessions : []) {
+    const base = host.baseAddress;
+    const quiet = host.quiet;
+    host.quiet = true;
+    try {
+      for (const match of patternsInRange(instance, start - base, end - base)) {
+        const absolute = { ...match, start: base + match.start, end: base + match.end };
+        if (json) {
+          fields.push({ file, path: fieldPath(match.path),
+            ...patternToJson(instance, match.pattern, { base, shallow: true }),
+            addr: absolute.start, offset: match.start, size: match.end - match.start, color: matchColor(match) });
+        } else {
+          matches.push(absolute);
+        }
+      }
+    } finally {
+      host.quiet = quiet;
+    }
+  }
+  if (json) {
+    out.push(JSON.stringify({ addr: start, size: length, patterns: fields }));
+  } else if (length) {
+    const bytes = new R2Host(r2).read(start, length);
+    const [cols, pairs, address, hex, ascii] = r2.cmd("e hex.cols;e hex.pairs;e hex.addr;e hex.bytes;e hex.ascii").trim().split("\n");
+    const columns = Number(cols);
+    dumpHexView(bytes, start, matches, {
+      columns: Number.isSafeInteger(columns) && columns > 0 ? columns : 16,
+      pairs: pairs === "true", address: address === "true", hex: hex === "true", ascii: ascii === "true",
+      color,
+    }, out.push);
   }
 }
 
@@ -621,6 +681,7 @@ function hexpatCommand(cmd: string): void {
       case "p": patternCommand(cmd.substring(7), out); break;
       case "m": magicCommand(rest, out); break;
       case "t": treeCommand(cmd.substring(7), out); break;
+      case "x": hexViewCommand(cmd.substring(7), out); break;
       default:
         for (const l of HELP) out.push(l);
     }
@@ -644,7 +705,7 @@ function hexpatCommand(cmd: string): void {
       call: function (cmd: string) {
         if (!cmd.startsWith("hexpat")) return false;
         const c = cmd.charAt(6);
-        if (c !== "" && " ?h+-j*lespmt".indexOf(c) < 0) return false;
+        if (c !== "" && " ?h+-j*lespmtx".indexOf(c) < 0) return false;
         hexpatCommand(cmd);
         return true;
       },

@@ -12,8 +12,8 @@ import * as A from "./ast";
 export { parse, PatternInstance, PatternError, BufferHost };
 export type { HexpatHost, HostHooks };
 export { Pattern } from "./patterns";
-export { toJson, patternToJson, walkPatterns, jsonValue, dumpTree, patternColor } from "./output";
-export type { PatternJson, JsonOptions, TreeOptions } from "./output";
+export { toJson, patternToJson, walkPatterns, jsonValue, dumpTree, patternColor, patternsInRange } from "./output";
+export type { PatternJson, JsonOptions, TreeOptions, PatternMatch } from "./output";
 export { SearchPattern } from "./search";
 export type { SearchOptions, SearchField, SearchEncoding, FieldState } from "./search";
 

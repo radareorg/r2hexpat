@@ -1,5 +1,5 @@
 -- help
-Usage: hexpat[?+-jl*espmt] [args]  # ImHex pattern language
+Usage: hexpat[?+-jl*espmtx] [args]  # ImHex pattern language
 | hexpat [-q] [-I dir] [file]  evaluate file (replacing the loaded ones) and show its patterns
 | hexpat                       show the patterns of the loaded files
 | hexpat+ [-I dir] file        evaluate file and add it to the loaded ones
@@ -14,6 +14,7 @@ Usage: hexpat[?+-jl*espmt] [args]  # ImHex pattern language
 | hexpatp[?+=-ijl] ...         create partial instances and masked search patterns (hexpatp? for help)
 | hexpatm [options] Type       print a libmagic decoder for a fixed type (hexpatm? for help)
 | hexpatt[j*] [options] [Type [address]|pattern]  view a type at an address or a loaded pattern as a tree
+| hexpatx[j?] [length]         color a hexdump or inspect patterns at the current seek
 | hexpat?                      show this help
 | options: -q (evaluate only), -I dir (add #include / import search path)
 | file can be 'base64:<data>' to evaluate the encoded source instead of reading a file

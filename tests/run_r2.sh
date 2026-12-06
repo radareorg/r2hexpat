@@ -6,7 +6,8 @@ cd "$(dirname "$0")/.." || exit 1
 export R2_NOPLUGINS=1 R2_COLOR=0
 fail=0
 # Older QuickJS builds buffered console.error, while newer builds report it
-# through r2's logger. Compare plugin diagnostics after the command output.
+# through r2's logger. Compare plugin diagnostics after the command output,
+# and make terminal escape codes readable in goldens.
 normalize_diagnostics() {
 	awk '
 		/^(ERROR: )?hexpat: / {
@@ -14,7 +15,7 @@ normalize_diagnostics() {
 			errors[++n] = $0
 			next
 		}
-		{ print }
+		{ gsub(/\033/, "<ESC>"); print }
 		END { for (i = 1; i <= n; i++) print errors[i] }
 	'
 }

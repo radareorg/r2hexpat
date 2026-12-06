@@ -1,0 +1,32 @@
+-- the same bytes keep their color when the view starts inside a field
+0x00000000  <ESC>[38;2;255;0;0m41<ESC>[0m <ESC>[38;2;255;0;0m42<ESC>[0m <ESC>[38;2;0;255;0m43<ESC>[0m 44  <ESC>[38;2;255;0;0mA<ESC>[0m<ESC>[38;2;255;0;0mB<ESC>[0m<ESC>[38;2;0;255;0mC<ESC>[0mD
+0x00000001  <ESC>[38;2;255;0;0m42<ESC>[0m <ESC>[38;2;0;255;0m43<ESC>[0m 44 45  <ESC>[38;2;255;0;0mB<ESC>[0m<ESC>[38;2;0;255;0mC<ESC>[0mDE
+0x00000004  45  E
+0x00000008  <ESC>[38;2;255;204;0m11<ESC>[0m <ESC>[38;2;204;51;255m22<ESC>[0m  <ESC>[38;2;255;204;0m.<ESC>[0m<ESC>[38;2;204;51;255m"<ESC>[0m
+-- terminal color modes
+0x00000000  <ESC>[91m41<ESC>[0m <ESC>[91m42<ESC>[0m <ESC>[92m43<ESC>[0m  <ESC>[91mA<ESC>[0m<ESC>[91mB<ESC>[0m<ESC>[92mC<ESC>[0m
+0x00000000  <ESC>[38;5;196m41<ESC>[0m <ESC>[38;5;196m42<ESC>[0m <ESC>[38;5;46m43<ESC>[0m  <ESC>[38;5;196mA<ESC>[0m<ESC>[38;5;196mB<ESC>[0m<ESC>[38;5;46mC<ESC>[0m
+-- plain rows, a partial row and default block length
+0x00000000  41 42 43 44  ABCD
+0x00000004  45 46        EF
+0x00000008  11 22  ."
+-- values at the current seek and all overlapping interpretations
+{"addr":1,"size":1,"patterns":[{"file":"tests/hexview.pat","path":"header","name":"header","type":"Header","kind":"struct","addr":0,"offset":0,"size":5,"color":"0000ff","attributes":[{"name":"color","args":["0000FF"]}]},{"file":"tests/hexview.pat","path":"header.magic","name":"magic","type":"char[2]","kind":"string","addr":0,"offset":0,"size":2,"displayName":"Magic","color":"ff0000","comment":"signature","attributes":[{"name":"color","args":["FF0000"]},{"name":"name","args":["Magic"]},{"name":"comment","args":["signature"]}],"value":"AB"}]}
+{"addr":8,"size":1,"patterns":[{"file":"tests/hexview.pat","path":"payload","name":"payload","type":"Payload","kind":"union","addr":8,"offset":8,"size":2,"color":"fa8fa3"},{"file":"tests/hexview.pat","path":"payload.word","name":"word","type":"u16","kind":"unsigned","addr":8,"offset":8,"size":2,"color":"cc33ff","attributes":[{"name":"color","args":["CC33FF"]}],"value":8721},{"file":"tests/hexview.pat","path":"payload.tag","name":"tag","type":"u8","kind":"unsigned","addr":8,"offset":8,"size":1,"color":"ffcc00","attributes":[{"name":"color","args":["FFCC00"]}],"value":17}]}
+{"addr":12,"size":1,"patterns":[{"file":"tests/hexview.pat","path":"flags","name":"flags","type":"Flags","kind":"bitfield","addr":12,"offset":12,"size":1,"color":"f4a8d1"},{"file":"tests/hexview.pat","path":"flags.lo","name":"lo","type":"","kind":"bitfield_field","addr":12,"offset":12,"size":1,"bits":3,"bitOffset":0,"value":3,"color":"e49de7"},{"file":"tests/hexview.pat","path":"flags.hi","name":"hi","type":"","kind":"bitfield_field","addr":12,"offset":12,"size":1,"bits":5,"bitOffset":3,"value":21,"color":"f7af65"}]}
+{"addr":31,"size":1,"patterns":[{"file":"tests/hexview.pat","path":"bytes","name":"bytes","type":"u8[16]","kind":"array","addr":16,"offset":16,"size":16,"count":16,"color":"e4cf6e"},{"file":"tests/hexview.pat","path":"bytes[15]","name":"[15]","type":"u8","kind":"unsigned","addr":31,"offset":31,"size":1,"value":119,"color":"e4cf6e"}]}
+{"addr":3,"size":1,"patterns":[{"file":"tests/hexview.pat","path":"header","name":"header","type":"Header","kind":"struct","addr":0,"offset":0,"size":5,"color":"0000ff","attributes":[{"name":"color","args":["0000FF"]}]}]}
+{"addr":32,"size":1,"patterns":[]}
+0x1
+-- the view leaves flags and metadata intact
+0x00000000  41 42  AB
+0x00000000 1 keep
+my comment
+-- a dump without loaded patterns still shows bytes
+0x00000000  41 42  AB
+{"addr":0,"size":1,"patterns":[]}
+-- addresses use the translated buffer base
+0x00001001  <ESC>[38;2;51;204;17m51<ESC>[0m  <ESC>[38;2;51;204;17mQ<ESC>[0m
+{"addr":4097,"size":1,"patterns":[{"file":"base64","path":"relocated","name":"relocated","type":"u8","kind":"unsigned","addr":4097,"offset":1,"size":1,"color":"33cc11","attributes":[{"name":"color","args":["33CC11"]}],"value":81}]}
+-- invalid length
+hexpat: invalid hexdump length

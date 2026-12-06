@@ -42,22 +42,19 @@ value (Header) @ 0x00000004 size=16
   0x00000016      4  footer (u32)
 -- generated flag colors and comments
 fs+hexpat
-f hexpat.value 4 @ 0x0
-fc hexpat.value=rgb:1144aa
-f hexpat.value.count 1 @ 0x0
-fc hexpat.value.count=rgb:ff0000
-fC hexpat.value.count entry count
-Cd 1 @ 0x0
-CCu u8 count = 0x7c @ 0x0
-f hexpat.value.inner 2 @ 0x1
-fc hexpat.value.inner=rgb:00ff00
-f hexpat.value.inner.word 2 @ 0x1
-fc hexpat.value.inner.word=rgb:00ff00
-Cd 2 @ 0x1
-CCu u16 word = 0x1527 @ 0x1
-f hexpat.value.data 1 @ 0x3
-fc hexpat.value.data=rgb:1144aa
-Cd 1 1 @ 0x3
+f-hexpat.gen.8ceaa9f4c222cdfa.*
+f hexpat.gen.8ceaa9f4c222cdfa.value 4 @ 0x0
+fc hexpat.gen.8ceaa9f4c222cdfa.value=rgb:1144aa
+f hexpat.gen.8ceaa9f4c222cdfa.value.count 1 @ 0x0
+fc hexpat.gen.8ceaa9f4c222cdfa.value.count=rgb:ff0000
+fC hexpat.gen.8ceaa9f4c222cdfa.value.count entry count
+f hexpat.gen.8ceaa9f4c222cdfa.value.inner 2 @ 0x1
+fc hexpat.gen.8ceaa9f4c222cdfa.value.inner=rgb:00ff00
+f hexpat.gen.8ceaa9f4c222cdfa.value.inner.word 2 @ 0x1
+fc hexpat.gen.8ceaa9f4c222cdfa.value.inner.word=rgb:00ff00
+f hexpat.gen.8ceaa9f4c222cdfa.value.data 1 @ 0x3
+fc hexpat.gen.8ceaa9f4c222cdfa.value.data=rgb:1144aa
+CS-hexpat.gen.8ceaa9f4c222cdfa
 fs-
 rgb:1144aa
 rgb:ff0000
@@ -72,45 +69,45 @@ rgb:1144aa
     0 . segments
     0 . symbols
     0 . trycatch
-'fc hexpat.value=rgb:1144aa
-'fc hexpat.value.count=rgb:ff0000
-'fc hexpat.value.inner=rgb:00ff00
-'fc hexpat.value.inner.word=rgb:00ff00
-'fc hexpat.value.data=rgb:1144aa
+'fc hexpat.gen.8ceaa9f4c222cdfa.value=rgb:1144aa
+'fc hexpat.gen.8ceaa9f4c222cdfa.value.count=rgb:ff0000
+'fc hexpat.gen.8ceaa9f4c222cdfa.value.inner=rgb:00ff00
+'fc hexpat.gen.8ceaa9f4c222cdfa.value.inner.word=rgb:00ff00
+'fc hexpat.gen.8ceaa9f4c222cdfa.value.data=rgb:1144aa
 entry count
 -- regular flag export carries colors too
 fs+hexpat
-f hexpat.colored 1 @ 0x0
-fc hexpat.colored=rgb:abcdef
-f hexpat.colored.tag 1 @ 0x0
-fc hexpat.colored.tag=rgb:abcdef
-fC hexpat.colored.tag colored field
-Cd 1 @ 0x0
-CCu u8 tag = 0x7c @ 0x0
+f-hexpat.gen.8d9269920726aa64.*
+f hexpat.gen.8d9269920726aa64.colored 1 @ 0x0
+fc hexpat.gen.8d9269920726aa64.colored=rgb:abcdef
+f hexpat.gen.8d9269920726aa64.colored.tag 1 @ 0x0
+fc hexpat.gen.8d9269920726aa64.colored.tag=rgb:abcdef
+fC hexpat.gen.8d9269920726aa64.colored.tag colored field
+CS-hexpat.gen.8d9269920726aa64
 fs-
 rgb:abcdef
 rgb:abcdef
-'fc hexpat.value=rgb:1144aa
-'fc hexpat.value.count=rgb:ff0000
-'fc hexpat.colored=rgb:abcdef
-'fc hexpat.colored.tag=rgb:abcdef
-'fc hexpat.value.inner=rgb:00ff00
-'fc hexpat.value.inner.word=rgb:00ff00
-'fc hexpat.value.data=rgb:1144aa
+'fc hexpat.gen.8ceaa9f4c222cdfa.value=rgb:1144aa
+'fc hexpat.gen.8ceaa9f4c222cdfa.value.count=rgb:ff0000
+'fc hexpat.gen.8d9269920726aa64.colored=rgb:abcdef
+'fc hexpat.gen.8d9269920726aa64.colored.tag=rgb:abcdef
+'fc hexpat.gen.8ceaa9f4c222cdfa.value.inner=rgb:00ff00
+'fc hexpat.gen.8ceaa9f4c222cdfa.value.inner.word=rgb:00ff00
+'fc hexpat.gen.8ceaa9f4c222cdfa.value.data=rgb:1144aa
 colored (Color) @ 0x00000000 size=1 [[color("112233")]]
 `- tag (u8) @ 0x00000000 = 124 (0x7c) [[color("112233"), comment("colored field")]]
 rgb:112233
 rgb:112233
-'fc hexpat.value=rgb:1144aa
-'fc hexpat.value.count=rgb:ff0000
-'fc hexpat.colored=rgb:112233
-'fc hexpat.colored.tag=rgb:112233
-'fc hexpat.value.inner=rgb:00ff00
-'fc hexpat.value.inner.word=rgb:00ff00
-'fc hexpat.value.data=rgb:1144aa
+'fc hexpat.gen.8ceaa9f4c222cdfa.value=rgb:1144aa
+'fc hexpat.gen.8ceaa9f4c222cdfa.value.count=rgb:ff0000
+'fc hexpat.gen.8d9269920726aa64.colored=rgb:112233
+'fc hexpat.gen.8d9269920726aa64.colored.tag=rgb:112233
+'fc hexpat.gen.8ceaa9f4c222cdfa.value.inner=rgb:00ff00
+'fc hexpat.gen.8ceaa9f4c222cdfa.value.inner.word=rgb:00ff00
+'fc hexpat.gen.8ceaa9f4c222cdfa.value.data=rgb:1144aa
 -- cleanup preview and application preserve sessions and unrelated flags
 fs+hexpat
-f-hexpat.*
+f-hexpat.gen.*
 fs-
 0x00000000 1 other.keep
 0x00000000 1 hexpat.outside

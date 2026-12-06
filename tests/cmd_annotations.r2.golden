@@ -1,0 +1,66 @@
+-- the same type creates independent flags at two addresses
+rgb:123456
+rgb:123456
+    1 * review
+0x00000000 1 hexpat.gen.e476b6585b798477.value.count
+0x00000010 1 hexpat.gen.821f9e87907bb816.value.count
+'fc hexpat.gen.e476b6585b798477.value.count=rgb:123456
+'fc hexpat.gen.821f9e87907bb816.value.count=rgb:123456
+Record count
+my comment
+2
+-- address metadata is opt-in and does not replace user metadata
+rgb:123456
+    2 * notes
+my comment
+2
+u8 count = 0x2
+1
+'@0x00000005'Cs 3
+-- reverting one placement to flags-only clears only its metadata
+rgb:123456
+rgb:123456
+    6 . hexpat.gen.821f9e87907bb816
+0x00000000 1 hexpat.gen.e476b6585b798477.value.count
+0x00000010 1 hexpat.gen.821f9e87907bb816.value.count
+-- reapplying a loaded source replaces its old flags and address metadata
+rgb:123456
+0x00000001 2 hexpat.gen.066a9e50a055c5d9.record.optional
+0x00000004 1 hexpat.gen.066a9e50a055c5d9.record.items.1
+0x00000004 1 hexpat.gen.066a9e50a055c5d9.record.items.1.code
+Cd 1 @ 0x00000000
+Cd 2 @ 0x00000001
+Cd 1 @ 0x00000003
+Cd 1 @ 0x00000004
+rgb:123456
+0x00000000 5 hexpat.gen.066a9e50a055c5d9.record
+0x00000000 1 hexpat.gen.066a9e50a055c5d9.record.count
+0x00000001 1 hexpat.gen.066a9e50a055c5d9.record.items
+0x00000001 1 hexpat.gen.066a9e50a055c5d9.record.items.0
+0x00000001 1 hexpat.gen.066a9e50a055c5d9.record.items.0.code
+0x00000002 3 hexpat.gen.066a9e50a055c5d9.record.label
+CCu base64:dTggY291bnQgPSAweDE= @ 0x00000000
+CCu base64:dTggY29kZSA9IDB4Mw== @ 0x00000001
+CCu base64:Y2hhclszXSBsYWJlbCA9IC4uJg== @ 0x00000002
+Cd 1 @ 0x00000000
+Cd 1 @ 0x00000001
+'@0x00000002'Cs 3
+-- subtree exports use the complete indexed path
+0x00000001 1 hexpat.gen.066a9e50a055c5d9.record.items.0.code
+0x00000001 1 hexpat.gen.a3c97bce09d8fe28.record.items.0.code
+-- loaded sources with the same field name have independent flags
+0x00000020 1 hexpat.gen.7e9206956466a5b4.tag
+0x00000024 1 hexpat.gen.bbdc3c74d77bbce4.tag
+-- cleanup works after unload and preserves unrelated flags and metadata
+fs+hexpat
+f-hexpat.gen.*
+fs-
+CS-hexpat.gen.066a9e50a055c5d9
+CS-hexpat.gen.a3c97bce09d8fe28
+    1 * review
+0x00000000 1 review.keep
+0x00000020 1 hexpat.manual
+    0 . bin
+    2 * notes
+my comment
+2

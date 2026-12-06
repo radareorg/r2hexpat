@@ -81,8 +81,8 @@ const HELP = [
   "| hexpat- [n]                  unload all loaded files (or the nth)",
   "| hexpat-v                     show the r2hexpat version",
   "| hexpatj [file]               show the patterns as JSON",
-  "| hexpat* [file]               show the patterns as r2 commands (flags, comments, data hints)",
-  "| hexpat-*                     show r2 commands to remove generated flags (.hexpat-* applies them)",
+  "| hexpat* [--meta] [file]      export flags, colors and flag comments (use --meta for address metadata)",
+  "| hexpat-*                     export cleanup of generated annotations (.hexpat-* applies it)",
   "| hexpatl[j]                   list the loaded files and their top-level patterns",
   "| hexpats [file]               one-line summary (types, fields, patterns) or the error, for status bars",
   "| hexpate expr                 evaluate an expression or assignment in the last loaded file (writes r2 I/O)",
@@ -94,7 +94,13 @@ const HELP = [
   "| file can be 'base64:<data>' to evaluate the encoded source instead of reading a file",
 ];
 
-interface Session { file: string; program: A.Program; instance: PatternInstance; host: R2Host; }
+interface Session { file: string; source: string; program: A.Program; instance: PatternInstance; host: R2Host; }
+
+interface PatternTarget {
+  session: Session;
+  selection?: Pattern;
+  placement?: { type: string; address: number };
+}
 
 const B64 = "base64:";
 const sessions: Session[] = [];
@@ -135,7 +141,7 @@ const TREE_HELP = [
   "| hexpatt pattern               tree of a loaded pattern (nested paths also work)",
   "| hexpatt [-f file] [-I dir] Type [address]  decode a type at an r2 address (default: current seek)",
   "| hexpattj ...                  JSON including color, comment, displayName and attributes",
-  "| hexpatt* ...                  r2 commands for flags, flag colors/comments and data hints",
+  "| hexpatt* [--meta] ...         export flags, colors and flag comments (use --meta for address metadata)",
   "| types: last loaded file or -f file; only types and constants are loaded, not placements or main()",
   "| layouts: hexpat declarations, including data-dependent arrays; addresses honor base_address",
   "| examples: hexpatt -f demo/player.hexpat Player @ 0x100; hexpatt header",
@@ -164,12 +170,18 @@ function word(src: string): { value: string; rest: string } {
   return { value, rest: "" };
 }
 
-function patternOptions(src: string, allowAlignment = true): { file: string; includeDirs: string[]; alignment?: number; rest: string } {
-  const opts = { file: "", includeDirs: [] as string[], alignment: undefined as number | undefined, rest: src.trim() };
+function patternOptions(src: string, allowAlignment = true, allowMetadata = false) {
+  const opts = { file: "", includeDirs: [] as string[], alignment: undefined as number | undefined, metadata: false, rest: src.trim() };
   while (opts.rest.startsWith("-")) {
-    const flag = word(opts.rest), arg = word(flag.rest);
+    const flag = word(opts.rest);
+    if (allowMetadata && flag.value === "--meta") {
+      opts.metadata = true;
+      opts.rest = flag.rest;
+      continue;
+    }
     const allowed = allowAlignment ? ["-f", "--file", "-I", "-a", "--align"] : ["-f", "--file", "-I"];
     if (!allowed.includes(flag.value)) throw new Error("unknown layout option '" + flag.value + "'");
+    const arg = word(flag.rest);
     if (!arg.value) throw new Error("missing value for " + flag.value);
     if (flag.value === "-f" || flag.value === "--file") opts.file = arg.value;
     else if (flag.value === "-I") opts.includeDirs.push(arg.value);
@@ -273,11 +285,11 @@ function treeCommand(tail: string, out: Out): void {
     for (const line of TREE_HELP) out.push(line);
     return;
   }
-  const opts = patternOptions(rest, false), arg = word(opts.rest);
-  let targets: { session: Session; patterns: Pattern[] }[];
+  const opts = patternOptions(rest, false, mode === "*"), arg = word(opts.rest);
+  let targets: PatternTarget[];
   if (!arg.value) {
     if (opts.file || opts.includeDirs.length) throw new Error("missing type; see hexpatt?");
-    targets = sessions.map((session) => ({ session, patterns: session.instance.patterns }));
+    targets = sessions.map((session) => ({ session }));
   } else {
     const last = sessions[sessions.length - 1];
     let p: Pattern | undefined;
@@ -291,38 +303,44 @@ function treeCommand(tail: string, out: Out): void {
     }
     if (p) {
       if (opts.includeDirs.length) throw new Error("-I requires -f when compiling types");
-      targets = [{ session: last, patterns: [p] }];
+      targets = [{ session: last, selection: p }];
     } else {
       const program = searchProgram(opts.file, opts.includeDirs);
       const host = new R2Host(r2, programBase(program));
+      host.includeDirs = opts.file ? opts.includeDirs : last.host.includeDirs;
       host.quiet = true;
       const number = r2.cmdj("?j " + (arg.rest || "$$"));
       const address = Number(number ? number.uint64 : undefined);
       if (!Number.isSafeInteger(address) || address < 0) throw new Error("invalid address");
       const instance = decodeType(program, arg.value, host, address - host.baseAddress);
-      targets = [{ session: { file: opts.file || last.file, program, instance, host }, patterns: instance.patterns }];
+      const session = { file: opts.file || last.file, source: opts.file || last.source, program, instance, host };
+      targets = [{ session, placement: { type: arg.value, address } }];
     }
   }
   if (mode === "j") {
-    out.push(JSON.stringify(targets.flatMap(({ session: s, patterns }) =>
-      patterns.filter((p) => !p.hidden).map((p) => patternToJson(s.instance, p, { base: s.host.baseAddress })))));
+    out.push(JSON.stringify(targets.flatMap((target) => {
+      const { instance, host } = target.session;
+      return targetPatterns(target).filter((p) => !p.hidden).map((p) => patternToJson(instance, p, { base: host.baseAddress }));
+    })));
   } else if (mode === "*") {
-    out.push("fs+hexpat");
-    for (const { session, patterns } of targets) r2script(session, out, patterns);
-    out.push("fs-");
+    annotationScript(targets, out, opts.metadata);
   } else {
     const color = Number(r2.cmd("e scr.color").trim()) > 0;
-    for (const { session: s, patterns } of targets) dumpTree(s.instance, out.push, { base: s.host.baseAddress, color, patterns });
+    for (const target of targets) {
+      const { instance, host } = target.session;
+      dumpTree(instance, out.push, { base: host.baseAddress, color, patterns: targetPatterns(target) });
+    }
     if (!targets.length) out.push("no patterns loaded, run 'hexpatt?' for help");
   }
 }
 
-function parseArgs(args: string[]): { quiet: boolean; includeDirs: string[]; file: string } {
-  const r = { quiet: false, includeDirs: [] as string[], file: "" };
+function parseArgs(args: string[], allowMetadata = false) {
+  const r = { quiet: false, includeDirs: [] as string[], file: "", metadata: false };
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a === "-q") r.quiet = true;
     else if (a === "-I") r.includeDirs.push(args[++i] || ".");
+    else if (allowMetadata && a === "--meta") r.metadata = true;
     else r.file = a;
   }
   return r;
@@ -335,6 +353,7 @@ function programBase(program: A.Program): number {
 
 function load(file: string, includeDirs: string[], quiet = false): Session {
   const host = new R2Host(r2);
+  const source = file;
   const inline = file.startsWith(B64);
   const src = inline ? b64(file.substring(B64.length), true) : host.readFile(file);
   if (inline) file = "base64";
@@ -343,12 +362,11 @@ function load(file: string, includeDirs: string[], quiet = false): Session {
   host.quiet = quiet;
   const program = compile(src || "", host, file);
   host.baseAddress = programBase(program);
-  return { file, program, instance: evaluate(program, host), host };
+  return { file, source, program, instance: evaluate(program, host), host };
 }
 
 /** Sessions to show: the given file (replacing the loaded ones) or all loaded. */
-function target(args: string[], quietPrints = false): Session[] {
-  const a = parseArgs(args);
+function target(a: ReturnType<typeof parseArgs>, quietPrints = false): Session[] {
   if (!a.file) return sessions;
   const s = load(a.file, a.includeDirs, quietPrints);
   s.host.quiet = false;
@@ -357,8 +375,39 @@ function target(args: string[], quietPrints = false): Session[] {
   return a.quiet ? [] : sessions;
 }
 
-function flagName(path: string[]): string {
-  return "hexpat." + path.map((p) => p.replace(/[^a-zA-Z0-9_]/g, "_") || "_").join(".");
+const ANNOTATION_PREFIX = "hexpat.gen.";
+
+function targetPatterns(target: PatternTarget): Pattern[] {
+  return target.selection ? [target.selection] : target.session.instance.patterns;
+}
+
+function patternPath(pattern: Pattern): string[] {
+  const path: string[] = [];
+  for (let p: Pattern | undefined = pattern; p; p = p.parent) {
+    if (p.parent?.pointee === p) path.push("deref");
+    else if (p.parent?.kind === "array") path.push(p.name.replace(/^\[(\d+)\]$/, "$1"));
+    else path.push(p.name);
+  }
+  return path.reverse();
+}
+
+/** FNV-1a keeps scope names short even for inline sources and template types. */
+function annotationScope({ session, placement }: PatternTarget, path: string[] | undefined): string {
+  const { source, host } = session;
+  const key = JSON.stringify([source, host.includeDirs, host.baseAddress, placement, path]);
+  let hash = 0xcbf29ce484222325n;
+  for (let i = 0; i < key.length; i++) {
+    hash = BigInt.asUintN(64, (hash ^ BigInt(key.charCodeAt(i))) * 0x100000001b3n);
+  }
+  return ANNOTATION_PREFIX + hash.toString(16).padStart(16, "0");
+}
+
+function flagPath(path: string[]): string {
+  return path.map((segment) => {
+    if (!segment) return "_x";
+    return segment.replace(/_x|[^a-zA-Z0-9_]/g, (s) =>
+      "_x" + s.charCodeAt(0).toString(16).padStart(4, "0") + s.slice(1));
+  }).join(".");
 }
 
 /** Printable ASCII only (non-printables become '.'), capped for comments. */
@@ -378,36 +427,75 @@ function commentValue(inst: PatternInstance, p: Pattern): string {
   return inst.formatPattern(p, true);
 }
 
-function r2script(s: Session, out: Out, patterns = s.instance.patterns): void {
-  const inst = s.instance;
-  const base = s.host.baseAddress;
+function annotationScript(targets: PatternTarget[], out: Out, withMetadata: boolean): void {
+  const commands = ["fs+hexpat"];
+  for (const target of targets) appendAnnotations(target, commands, withMetadata);
+  commands.push("fs-");
+  out.push(commands.join("\n"));
+}
+
+function appendAnnotations(target: PatternTarget, commands: string[], withMetadata: boolean): void {
+  const { instance: inst, host } = target.session;
+  const base = host.baseAddress;
+  const selectionPath = target.selection ? patternPath(target.selection) : undefined;
+  const scope = annotationScope(target, selectionPath);
+  const metadata: string[] = [];
+  const names = new Map<string, number>();
+  commands.push("f-" + scope + ".*");
   walkPatterns(inst, (p: Pattern, path: string[]) => {
     if (p.local || p.section !== 0) return false;
     const addr = "0x" + (base + p.offset).toString(16);
-    const name = flagName(path), color = patternColor(p);
-    out.push("f " + name + " " + Math.max(1, p.size) + " @ " + addr);
-    if (color) out.push("fc " + name + "=rgb:" + color);
-    if (p.comment) out.push("fC " + name + " " + sanitize(printable(p.comment, 256)));
+    const fullPath = selectionPath ? selectionPath.concat(path.slice(1)) : path;
+    const key = scope + "." + flagPath(fullPath);
+    const count = names.get(key) || 0;
+    names.set(key, count + 1);
+    const name = count ? key + ".." + count : key;
+    const color = patternColor(p);
+    commands.push("f " + name + " " + Math.max(1, p.size) + " @ " + addr);
+    if (color) commands.push("fc " + name + "=rgb:" + color);
+    if (p.comment) commands.push("fC " + name + " " + sanitize(printable(p.comment, 256)));
     if (p.kind === "string" || p.kind === "wstring") {
-      out.push("Cs " + p.size + " @ " + addr);
-      out.push("CCu " + sanitize(p.typeName + " " + p.name + " = " + printable(String(inst.value(p)))) + " @ " + addr);
+      if (withMetadata) {
+        metadata.push("Cs " + p.size + " @ " + addr);
+        metadata.push("CCu " + sanitize(p.typeName + " " + p.name + " = " + printable(String(inst.value(p)))) + " @ " + addr);
+      }
       return false;
     }
     if (p.kind === "array" && p.proto && !p.proto.isComposite()) {
-      if (p.count && p.proto.kind !== "enum") out.push("Cd " + p.proto.size + " " + p.count + " @ " + addr);
+      if (withMetadata && p.count && p.proto.kind !== "enum") metadata.push("Cd " + p.proto.size + " " + p.count + " @ " + addr);
       return false;
     }
+    if (!withMetadata) return true;
     if (p.kind === "pointer") {
-      out.push("CCu " + sanitize(p.typeName + " " + p.name + " = 0x" + (base + Number(inst.value(p))).toString(16)) + " @ " + addr);
+      metadata.push("CCu " + sanitize(p.typeName + " " + p.name + " = 0x" + (base + Number(inst.value(p))).toString(16)) + " @ " + addr);
       return true;
     }
     if (!p.isComposite() && p.kind !== "padding") {
-      if (p.kind !== "bitfield_field") out.push("Cd " + p.size + " @ " + addr);
+      if (p.kind !== "bitfield_field") metadata.push("Cd " + p.size + " @ " + addr);
       const t = p.kind === "bitfield_field" ? p.typeName + ":" + p.bits : p.typeName;
-      out.push("CCu " + sanitize((t ? t + " " : "") + p.name + " = " + commentValue(inst, p)) + " @ " + addr);
+      metadata.push("CCu " + sanitize((t ? t + " " : "") + p.name + " = " + commentValue(inst, p)) + " @ " + addr);
     }
     return true;
-  }, patterns);
+  }, targetPatterns(target));
+  if (metadata.length) {
+    commands.push("CS+" + scope, "C-*");
+    for (const command of metadata) commands.push(command);
+    commands.push("CS-");
+  } else {
+    commands.push("CS-" + scope);
+  }
+}
+
+function annotationCleanup(out: Out): void {
+  const spaces = r2.cmdj("CSj") as { name: string }[];
+  out.push("fs+hexpat");
+  out.push("f-" + ANNOTATION_PREFIX + "*");
+  out.push("fs-");
+  for (const { name } of spaces) {
+    if (name.startsWith(ANNOTATION_PREFIX) && /^[0-9a-f]{16}$/.test(name.slice(ANNOTATION_PREFIX.length))) {
+      out.push("CS-" + name);
+    }
+  }
 }
 
 function list(out: Out, json: boolean): void {
@@ -469,7 +557,7 @@ function hexpatCommand(cmd: string): void {
       case "?": case "h": for (const l of HELP) out.push(l); break;
       case "": case " ":
         if (args.indexOf("-h") >= 0 || args.indexOf("--help") >= 0) { for (const l of HELP) out.push(l); break; }
-        const targets = target(args);
+        const targets = target(parseArgs(args));
         if (targets.length === 0 && args.length === 0) {
           out.push("no patterns loaded, run 'hexpat?' for help");
         } else {
@@ -487,9 +575,7 @@ function hexpatCommand(cmd: string): void {
       case "-": {
         if (cmd.charAt(7) === "*") {
           if (rest !== "*") throw new Error("Usage: hexpat-*");
-          out.push("fs+hexpat");
-          out.push("f-hexpat.*");
-          out.push("fs-");
+          annotationCleanup(out);
         } else if (rest === "v") out.push(VERSION);
         else if (rest === "" || rest === "*") sessions.length = 0;
         else {
@@ -501,22 +587,20 @@ function hexpatCommand(cmd: string): void {
       }
       case "j": {
         const all: any[] = [];
-        for (const s of target(args, true)) for (const j of toJson(s.instance, { base: s.host.baseAddress })) all.push(j);
+        for (const s of target(parseArgs(args), true)) for (const j of toJson(s.instance, { base: s.host.baseAddress })) all.push(j);
         out.push(JSON.stringify(all));
         break;
       }
       case "*": {
-        const ss = target(args, true);
-        out.push("fs+hexpat");
-        for (const s of ss) r2script(s, out);
-        out.push("fs-");
+        const opts = parseArgs(args, true);
+        annotationScript(target(opts, true).map((session) => ({ session })), out, opts.metadata);
         break;
       }
       case "l": list(out, rest === "j" || args[0] === "j"); break;
       case "s": {
         // errors go to stdout too, so frontends get a single line in any case
         try {
-          out.push(stats(target(args, true)));
+          out.push(stats(target(parseArgs(args), true)));
         } catch (e) {
           out.push("error: " + (e instanceof Error ? e.message : String(e)));
         }
@@ -527,7 +611,7 @@ function hexpatCommand(cmd: string): void {
         let s = sessions[sessions.length - 1];
         if (!s) {
           // no pattern loaded: evaluate against the current data with an empty program
-          s = { file: "", program: { pragmas: [], body: [] }, instance: evaluate(compile("", undefined), new R2Host(r2, R2Host.binBaseAddress(r2))), host: new R2Host(r2) };
+          s = { file: "", source: "", program: { pragmas: [], body: [] }, instance: evaluate(compile("", undefined), new R2Host(r2, R2Host.binBaseAddress(r2))), host: new R2Host(r2) };
         }
         const v = s.instance.evaluateExpression(rest);
         const d = s.instance.describe(v, s.host.baseAddress);

@@ -6,7 +6,7 @@
 // Mappers: https://gbdev.io/pandocs/MBCs.html
 // Plugin: https://github.com/radareorg/r2hexpat
 // ROM: r2 -q -c 'hexpat gameboy.hexpat' game.gb
-// Apply flags, data hints and comments: .hexpat* gameboy.hexpat
+// Apply flags, data hints and comments: .hexpat* --meta gameboy.hexpat
 // JSON: hexpatj gameboy.hexpat
 // Set GB_CPU_MEMORY to 1 ONLY for a flat 64 KiB CPU address-space dump.
 // A ROM file's offsets above 0x7FFF are more ROM banks, not CPU RAM or I/O.

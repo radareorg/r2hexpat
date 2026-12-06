@@ -31,8 +31,8 @@ Commands (all output goes through r2's console, so `~grep` and `|` work):
 | `hexpat- [n]` | unload all loaded files (or the nth) |
 | `hexpat-v` | show the r2hexpat version |
 | `hexpatj [file]` | patterns as JSON (`hexpatj~{}` to indent) |
-| `hexpat* [file]` | patterns as r2 commands: flags in the `hexpat` flagspace, flag colors/comments, `Cd`/`Cs` data hints and value comments (`.hexpat*` applies them) |
-| `hexpat-*` | r2 commands to remove generated flags (`.hexpat-*` applies them) |
+| `hexpat* [--meta] [file]` | export flags, colors and flag comments, with optional address comments and data hints (`.hexpat*` applies them) |
+| `hexpat-*` | export cleanup of generated annotations (`.hexpat-*` applies it) |
 | `hexpatl[j]` | list loaded files and their top-level patterns |
 | `hexpate expr` | evaluate an expression or assignment in the last loaded file (`hexpate sizeof(header)`, `hexpate header.value = 3`) |
 | `hexpatp[?+=-ijl] ...` | build partial instances and masked search patterns (`hexpatp?` for help) |
@@ -88,16 +88,35 @@ also colors the rows. Enclosing aggregate colors apply to members that have no
 explicit color of their own. `hexpattj` and `hexpatj` expose `color`, `comment`,
 `displayName` and evaluated `attributes` in JSON.
 
-`hexpat*` and `hexpatt*` emit `fc flag=rgb:RRGGBB` for colored flags and `fC`
-for pattern comments. The runtime's `std::core::set_pattern_color` is supported
-too. Apply a type's flags directly with `.hexpatt* -f types.hexpat Header @ 0x100`.
+`hexpat*` and `hexpatt*` export flags in the `hexpat` flagspace. Flag names
+have the form `hexpat.gen.<scope>.<field.path>`, including the full path for
+nested selections. Each loaded source, type placement and selected subtree
+has its own scope. Reapplying the same target replaces its previous flags
+and their metadata. Colors and pattern comments use `fc` and `fC`.
 
-`hexpat-*` prints a removal script; `.hexpat-*` applies it. This removes flags
-matching `hexpat.*` in the `hexpat` flagspace, including their flag metadata,
-and restores the previous flagspace. It works after the patterns are unloaded
-and preserves other flags, loaded files and search instances. Address comments
-and data hints remain. `hexpat-` (or `hexpat- *`, with a space) still unloads
-the pattern files.
+Add `--meta` before the file or type to export decoded value comments and
+`Cd`/`Cs` data hints into the target's metaspace. Reapplying with `--meta`
+replaces that metadata. Reapplying with the default flags-only mode clears
+it. Both modes preserve metadata in other metaspaces.
+
+Open a scratch buffer with `r2 -q -i hexpat.r2.js malloc://64` and run the
+following commands to apply the same colored header at two addresses. The
+second application also adds decoded value comments to the annotated dump.
+
+```text
+e scr.color=3
+.hexpatt* -f tests/tree_types.pat Header 0x0
+.hexpatt* --meta -f tests/tree_types.pat Header 0x10
+f~.value.count
+pxa 16 @ 0x10
+.hexpat-*
+```
+
+`hexpat-*` prints a removal script for flags and metaspaces owned by these
+exports. Apply it with `.hexpat-*`, including after unloading the patterns.
+`hexpat-` (or `hexpat- *`, with a space) unloads the pattern files.
+Projects with older `hexpat.<field>` flags or address metadata need a one-time
+manual cleanup of those annotations.
 
 ## Search patterns
 

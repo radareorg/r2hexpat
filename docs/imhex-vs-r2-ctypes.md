@@ -97,9 +97,9 @@ its own library and uses r2 only as a host (memory reads, flags, comments).
 r2hexpat evaluates patterns inside r2 and turns the result into things r2
 already understands, without asking the C type system to understand patterns:
 
-- `hexpat*` emits r2 commands: flags (`hexpat.header.magic`) in the
-  `hexpat` flagspace, data hints (`Cd`, `Cs`) so the disassembly shows data,
-  and comments with the decoded values
+- `hexpat*` emits flags named `hexpat.gen.<scope>.<field.path>` in the
+  `hexpat` flagspace. With `--meta` it adds decoded value comments and data
+  hints (`Cd`, `Cs`) in the export's metaspace.
 - `hexpatj` emits the pattern tree as JSON, `hexpatl` lists loaded patterns,
   `hexpate` evaluates expressions (`hexpate sizeof(header)`)
 - addresses are r2 addresses (pattern offsets plus the binary's base address)

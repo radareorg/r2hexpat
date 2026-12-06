@@ -26,7 +26,7 @@ f other.keep 1 @ 0
 fs
 fs hexpat
 fc*
-fC hexpat.value.count
+fC `f~.value.count[2]`
 ?e -- regular flag export carries colors too
 hexpat* base64:c3RydWN0IENvbG9yIHsgdTggdGFnIFtbY29tbWVudCgiY29sb3JlZCBmaWVsZCIpXV07IH0gW1tjb2xvcigiQUJDREVGIildXTsgQ29sb3IgY29sb3JlZCBAIDA7
 .hexpat*

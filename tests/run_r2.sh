@@ -5,6 +5,20 @@ cd "$(dirname "$0")/.." || exit 1
 # skip loading user plugins and colors: r2 starts ~3x faster
 export R2_NOPLUGINS=1 R2_COLOR=0
 fail=0
+# Older QuickJS builds buffered console.error, while newer builds report it
+# through r2's logger. Compare plugin diagnostics after the command output.
+normalize_diagnostics() {
+	awk '
+		/^(ERROR: )?hexpat: / {
+			sub(/^ERROR: /, "")
+			errors[++n] = $0
+			next
+		}
+		{ print }
+		END { for (i = 1; i <= n; i++) print errors[i] }
+	'
+}
+
 for f in tests/*.hexpat; do
 	out=$(r2 -q -e scr.color=0 -i hexpat.r2.js -c "hexpat $f" tests/sample.bin 2>&1)
 	if [ "$1" = "-u" ]; then
@@ -18,7 +32,7 @@ for f in tests/*.hexpat; do
 done
 # command tests: tests/cmd_*.r2 are r2 scripts run with the plugin loaded
 for f in tests/cmd_*.r2; do
-	out=$(r2 -q -e scr.color=0 -i hexpat.r2.js -i "$f" tests/sample.bin 2>&1)
+	out=$(r2 -q -e scr.color=0 -i hexpat.r2.js -i "$f" tests/sample.bin 2>&1 | normalize_diagnostics)
 	if [ "$1" = "-u" ]; then
 		printf '%s\n' "$out" > "$f.golden"; echo "updated $f.golden"; continue
 	fi

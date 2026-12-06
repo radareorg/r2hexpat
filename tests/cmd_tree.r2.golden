@@ -47,7 +47,7 @@ f hexpat.gen.8ceaa9f4c222cdfa.value 4 @ 0x0
 fc hexpat.gen.8ceaa9f4c222cdfa.value=rgb:1144aa
 f hexpat.gen.8ceaa9f4c222cdfa.value.count 1 @ 0x0
 fc hexpat.gen.8ceaa9f4c222cdfa.value.count=rgb:ff0000
-fC hexpat.gen.8ceaa9f4c222cdfa.value.count entry count
+fC hexpat.gen.8ceaa9f4c222cdfa.value.count base64:ZW50cnkgY291bnQ=
 f hexpat.gen.8ceaa9f4c222cdfa.value.inner 2 @ 0x1
 fc hexpat.gen.8ceaa9f4c222cdfa.value.inner=rgb:00ff00
 f hexpat.gen.8ceaa9f4c222cdfa.value.inner.word 2 @ 0x1
@@ -55,6 +55,7 @@ fc hexpat.gen.8ceaa9f4c222cdfa.value.inner.word=rgb:00ff00
 f hexpat.gen.8ceaa9f4c222cdfa.value.data 1 @ 0x3
 fc hexpat.gen.8ceaa9f4c222cdfa.value.data=rgb:1144aa
 CS-hexpat.gen.8ceaa9f4c222cdfa
+k hexpat/exports/8ceaa9f4c222cdfa=flags.1
 fs-
 rgb:1144aa
 rgb:ff0000
@@ -82,8 +83,9 @@ f hexpat.gen.8d9269920726aa64.colored 1 @ 0x0
 fc hexpat.gen.8d9269920726aa64.colored=rgb:abcdef
 f hexpat.gen.8d9269920726aa64.colored.tag 1 @ 0x0
 fc hexpat.gen.8d9269920726aa64.colored.tag=rgb:abcdef
-fC hexpat.gen.8d9269920726aa64.colored.tag colored field
+fC hexpat.gen.8d9269920726aa64.colored.tag base64:Y29sb3JlZCBmaWVsZA==
 CS-hexpat.gen.8d9269920726aa64
+k hexpat/exports/8d9269920726aa64=flags.3
 fs-
 rgb:abcdef
 rgb:abcdef
@@ -109,6 +111,8 @@ rgb:112233
 fs+hexpat
 f-hexpat.gen.*
 fs-
+k hexpat/exports/8ceaa9f4c222cdfa=
+k hexpat/exports/8d9269920726aa64=
 0x00000000 1 other.keep
 0x00000000 1 hexpat.outside
 0x00000008 1 keep

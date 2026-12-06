@@ -10,6 +10,7 @@ f hexpat.gen.16769f681d77126c.pair.rest 4 @ 0x2
 f hexpat.gen.16769f681d77126c.ptr 1 @ 0x20
 f hexpat.gen.16769f681d77126c.ptr.deref 1 @ 0x85
 CS-hexpat.gen.16769f681d77126c
+k hexpat/exports/16769f681d77126c=flags.1
 fs-
 fs+hexpat
 f-hexpat.gen.6e4b4f4d18302e3f.*
@@ -19,12 +20,13 @@ f hexpat.gen.6e4b4f4d18302e3f.raw 4 @ 0x0
 CS+hexpat.gen.6e4b4f4d18302e3f
 C-*
 Cs 86 @ 0x0
-CCu char[86] s1 = _.'...R.....B...q.-.._..3.....Zw.....{c....&.P.X.m.O..n......q..... @ 0x0
+CCu base64:Y2hhcls4Nl0gczEgPSB8LicuLi5SLi4uLi5CLi4ucS4tLi5+Li4zLi4uLi5ady4uLi4ue2MuLi4uJi5QLlgubS5PLi5uLi4uLi4ucS4uLi4u @ 0x0
 Cd 1 @ 0x56
-CCu u8 after_s1 = 0xcb @ 0x56
+CCu base64:dTggYWZ0ZXJfczEgPSAweGNi @ 0x56
 Cs 4 @ 0x0
-CCu char[4] raw = _.'. @ 0x0
+CCu base64:Y2hhcls0XSByYXcgPSB8Licu @ 0x0
 CS-
+k hexpat/exports/6e4b4f4d18302e3f=meta.2
 fs-
 -- apply it
 0x00000000 22 hexpat.gen.805e6a78acf9b46b.file

@@ -25,6 +25,15 @@ e36ffffb
 ERROR: Cannot write. Use `omp`, `io.cache` or reopen the file in rw with `oo+`
 7c152719
 421991804 (0x1927157c)
+-- writes re-evaluate layouts that depend on the data
+6 (0x6)
+9 (0x9)
+data (u8[5]) @ 0x00000004 size=5
+|- [0] (u8) @ 0x00000004 = 215 (0xd7)
+|- [1] (u8) @ 0x00000005 = 245 (0xf5)
+|- [2] (u8) @ 0x00000006 = 82 (0x52)
+|- [3] (u8) @ 0x00000007 = 200 (0xc8)
+`- [4] (u8) @ 0x00000008 = 131 (0x83)
 -- base addresses also apply to writes
 03000000
 value (u32) @ 0x00001000 = 3 (0x3)

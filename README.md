@@ -35,6 +35,7 @@ Commands (all output goes through r2's console, so `~grep` and `|` work):
 | `hexpat-*` | export cleanup of generated annotations (`.hexpat-*` applies it) |
 | `hexpatl[j]` | list loaded files and their top-level patterns |
 | `hexpate expr` | evaluate an expression or assignment in the last loaded file (`hexpate sizeof(header)`, `hexpate header.value = 3`) |
+| `hexpatr` | refresh loaded layouts and applied annotations after external I/O edits |
 | `hexpatp[?+=-ijl] ...` | build partial instances and masked search patterns (`hexpatp?` for help) |
 | `hexpatm [options] Type` | print a libmagic header decoder (`hexpatm?` for help) |
 | `hexpatt[j*] [options] [Type [address]\|pattern]` | view a type at an address or a loaded pattern as a tree, JSON or r2 commands (`hexpatt?` for help) |
@@ -52,11 +53,13 @@ base address (`ij.bin.baddr`), or `#pragma base_address 0x...`.
 `hexpate header.value = 3` writes the field's bytes through r2 I/O, using its
 declared size and byte order. Compound assignments (`+=`, `|=`, etc.), array
 entries and bitfield members also work. Open r2 with `-w`, or enable
-`e io.cache=true` to stage edits in r2's write cache. Assignments print nothing;
-query the field again or use `p8` to inspect the result. Editing a count or
-pointer does not rebuild the pattern layout; reload the pattern file when
-its layout changes. Fields with `[[transform(...)]]` cannot be written because
-the transform has no inverse.
+`e io.cache=true` to stage edits in r2's write cache. Successful assignments
+refresh the loaded layouts and applied annotations. Run `hexpatr` after
+editing bytes with `wx` or resetting the I/O cache. If a write succeeds and
+the new data fails evaluation, r2hexpat reports the write, marks the layout
+stale, and clears its applied annotations. Correct the data through r2 I/O
+and run `hexpatr` to restore them. Fields with `[[transform(...)]]` require
+editing the underlying bytes.
 Quote the whole r2 command when it contains operators that r2 handles itself,
 for example `"hexpate header.value |= 8"` or `"hexpate header.value >= 3"`.
 
@@ -99,6 +102,11 @@ Add `--meta` before the file or type to export decoded value comments and
 `Cd`/`Cs` data hints into the target's metaspace. Reapplying with `--meta`
 replaces that metadata. Reapplying with the default flags-only mode clears
 it. Both modes preserve metadata in other metaspaces.
+
+Refresh keeps the flags-only or `--meta` settings of each applied scope,
+including one-shot placements, for exports applied in the current plugin
+session. Unloading a pattern file leaves the annotations from its loaded
+patterns as a snapshot.
 
 Open a scratch buffer with `r2 -q -i hexpat.r2.js malloc://64` and run the
 following commands to apply the same colored header at two addresses. The

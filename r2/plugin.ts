@@ -36,7 +36,10 @@ export class R2Host implements HexpatHost {
       throw new Error("cannot write at " + address + ": open with -w or enable io.cache");
     const actual = this.read(addr, bytes.length);
     if (actual.some((b, i) => b !== bytes[i])) throw new Error("write failed at " + address);
+    this.writes++;
   }
+
+  writes = 0; // successful writes, so callers know when layouts may be stale
 
   quiet = false; // drop std::print output (JSON and r2 script output must stay parseable)
   print(msg: string): void { if (!this.quiet) r2.log(msg); }
@@ -75,7 +78,7 @@ export class R2Host implements HexpatHost {
 const VERSION = "0.3.0";
 
 const HELP = [
-  "Usage: hexpat[?+-jl*espmtx] [args]  # ImHex pattern language",
+  "Usage: hexpat[?+-jl*esprmtx] [args]  # ImHex pattern language",
   "| hexpat [-q] [-I dir] [file]  evaluate file (replacing the loaded ones) and show its patterns",
   "| hexpat                       show the patterns of the loaded files",
   "| hexpat+ [-I dir] file        evaluate file and add it to the loaded ones",
@@ -87,6 +90,7 @@ const HELP = [
   "| hexpatl[j]                   list the loaded files and their top-level patterns",
   "| hexpats [file]               one-line summary (types, fields, patterns) or the error, for status bars",
   "| hexpate expr                 evaluate an expression or assignment in the last loaded file (writes r2 I/O)",
+  "| hexpatr                      refresh loaded layouts and applied annotations from current bytes",
   "| hexpatp[?+=-ijl] ...         create partial instances and masked search patterns (hexpatp? for help)",
   "| hexpatm [options] Type       print a libmagic decoder for a fixed type (hexpatm? for help)",
   "| hexpatt[j*] [options] [Type [address]|pattern]  view a type at an address or a loaded pattern as a tree",
@@ -96,17 +100,37 @@ const HELP = [
   "| file can be 'base64:<data>' to evaluate the encoded source instead of reading a file",
 ];
 
-interface Session { file: string; source: string; program: A.Program; instance: PatternInstance; host: R2Host; }
+interface PatternSource { file: string; source: string; program: A.Program; host: R2Host; }
+interface Session extends PatternSource { instance?: PatternInstance; stale?: string; }
+interface Placement { type: string; address: number; }
 
 interface PatternTarget {
   session: Session;
   selection?: Pattern;
-  placement?: { type: string; address: number };
+  placement?: Placement;
 }
+
+type AnnotationRecipe = { scope: string; io: string } & (
+  { sessionScope: string; path?: string[] } |
+  { source: PatternSource; placement: Placement }
+);
 
 const B64 = "base64:";
 const sessions: Session[] = [];
 const searchPatterns = new Map<string, SearchPattern>();
+const annotationRecipes = new Map<number, AnnotationRecipe>();
+let nextRecipe = 0;
+
+function currentInstance(session: Session): PatternInstance {
+  if (!session.instance) throw new Error(session.file + ": layout is stale, fix the bytes and run hexpatr");
+  return session.instance;
+}
+
+function quietly<T>(host: R2Host, action: () => T): T {
+  const saved = host.quiet;
+  host.quiet = true;
+  try { return action(); } finally { host.quiet = saved; }
+}
 
 const PATTERN_HELP = [
   "Usage: hexpatp[?+=-ijl] [options] [args]  # partial instances for /x searches",
@@ -303,9 +327,10 @@ function treeCommand(tail: string, out: Out): void {
     const last = sessions[sessions.length - 1];
     let p: Pattern | undefined;
     if (!opts.file && !arg.rest && last) {
-      p = last.instance.get(arg.value);
+      const instance = currentInstance(last);
+      p = instance.get(arg.value);
       if (!p && /^[a-zA-Z_]\w*[.\[]/.test(arg.value)) {
-        const v = last.instance.evaluateExpression(arg.value);
+        const v = instance.evaluateExpression(arg.value);
         if (!(v instanceof Pattern)) throw new Error("tree requires a pattern");
         p = v;
       }
@@ -321,14 +346,15 @@ function treeCommand(tail: string, out: Out): void {
       const number = r2.cmdj("?j " + (arg.rest || "$$"));
       const address = Number(number ? number.uint64 : undefined);
       if (!Number.isSafeInteger(address) || address < 0) throw new Error("invalid address");
-      const instance = decodeType(program, arg.value, host, address - host.baseAddress);
-      const session = { file: opts.file || last.file, source: opts.file || last.source, program, instance, host };
-      targets = [{ session, placement: { type: arg.value, address } }];
+      const source = { file: opts.file || last.file, source: opts.file || last.source, program, host };
+      const placement = { type: arg.value, address };
+      targets = [{ session: decodePlacement(source, placement), placement }];
     }
   }
   if (mode === "j") {
     out.push(JSON.stringify(targets.flatMap((target) => {
-      const { instance, host } = target.session;
+      const { host } = target.session;
+      const instance = currentInstance(target.session);
       return targetPatterns(target).filter((p) => !p.hidden).map((p) => patternToJson(instance, p, { base: host.baseAddress }));
     })));
   } else if (mode === "*") {
@@ -336,7 +362,8 @@ function treeCommand(tail: string, out: Out): void {
   } else {
     const color = Number(r2.cmd("e scr.color").trim()) > 0;
     for (const target of targets) {
-      const { instance, host } = target.session;
+      const { host } = target.session;
+      const instance = currentInstance(target.session);
       dumpTree(instance, out.push, { base: host.baseAddress, color, patterns: targetPatterns(target) });
     }
     if (!targets.length) out.push("no patterns loaded, run 'hexpatt?' for help");
@@ -361,11 +388,14 @@ function hexViewCommand(tail: string, out: Out): void {
   const color = json ? 0 : Number(r2.cmd("e scr.color").trim()) || 0;
   const matches: PatternMatch[] = [];
   const fields: (PatternJson & { file: string; path: string })[] = [];
-  for (const { instance, host, file } of json || color ? sessions : []) {
+  const stale: { file: string; error: string }[] = [];
+  for (const { instance, host, file, stale: error } of json || color ? sessions : []) {
+    if (!instance) {
+      if (error) stale.push({ file, error });
+      continue;
+    }
     const base = host.baseAddress;
-    const quiet = host.quiet;
-    host.quiet = true;
-    try {
+    quietly(host, () => {
       for (const match of patternsInRange(instance, start - base, end - base)) {
         const absolute = { ...match, start: base + match.start, end: base + match.end };
         if (json) {
@@ -376,12 +406,10 @@ function hexViewCommand(tail: string, out: Out): void {
           matches.push(absolute);
         }
       }
-    } finally {
-      host.quiet = quiet;
-    }
+    });
   }
   if (json) {
-    out.push(JSON.stringify({ addr: start, size: length, patterns: fields }));
+    out.push(JSON.stringify({ addr: start, size: length, patterns: fields, stale: stale.length ? stale : undefined }));
   } else if (length) {
     const bytes = new R2Host(r2).read(start, length);
     const [cols, pairs, address, hex, ascii] = r2.cmd("e hex.cols;e hex.pairs;e hex.addr;e hex.bytes;e hex.ascii").trim().split("\n");
@@ -425,6 +453,10 @@ function load(file: string, includeDirs: string[], quiet = false): Session {
   return { file, source, program, instance: evaluate(program, host), host };
 }
 
+function decodePlacement(source: PatternSource, placement: Placement): Session {
+  return { ...source, instance: decodeType(source.program, placement.type, source.host, placement.address - source.host.baseAddress) };
+}
+
 /** Sessions to show: the given file (replacing the loaded ones) or all loaded. */
 function target(a: ReturnType<typeof parseArgs>, quietPrints = false): Session[] {
   if (!a.file) return sessions;
@@ -436,9 +468,10 @@ function target(a: ReturnType<typeof parseArgs>, quietPrints = false): Session[]
 }
 
 const ANNOTATION_PREFIX = "hexpat.gen.";
+const APPLIED_EXPORTS = "hexpat/exports/";
 
 function targetPatterns(target: PatternTarget): Pattern[] {
-  return target.selection ? [target.selection] : target.session.instance.patterns;
+  return target.selection ? [target.selection] : currentInstance(target.session).patterns;
 }
 
 function patternPath(pattern: Pattern): string[] {
@@ -452,8 +485,7 @@ function patternPath(pattern: Pattern): string[] {
 }
 
 /** FNV-1a keeps scope names short even for inline sources and template types. */
-function annotationScope({ session, placement }: PatternTarget, path: string[] | undefined): string {
-  const { source, host } = session;
+function annotationScope({ source, host }: PatternSource, placement?: Placement, path?: string[]): string {
   const key = JSON.stringify([source, host.includeDirs, host.baseAddress, placement, path]);
   let hash = 0xcbf29ce484222325n;
   for (let i = 0; i < key.length; i++) {
@@ -476,8 +508,34 @@ function printable(s: string, max = 64): string {
   return t.length > max ? t.substring(0, max) + "..." : t;
 }
 
-function sanitize(s: string): string {
-  return s.replace(/[\x00-\x1f;|>@`~$#"\\]/g, "_");
+function appliedKey(scope: string): string {
+  return APPLIED_EXPORTS + scope.slice(ANNOTATION_PREFIX.length);
+}
+
+function appliedExports(): Map<string, { recipe: number; metadata: boolean }> {
+  const applied = new Map<string, { recipe: number; metadata: boolean }>();
+  for (const line of r2.cmd("k " + APPLIED_EXPORTS + "*").trim().split("\n").sort()) {
+    const match = /^([0-9a-f]{16})=(flags|meta)\.(\d+)$/.exec(line);
+    const recipe = Number(match?.[3]);
+    if (match && Number.isSafeInteger(recipe)) applied.set(ANNOTATION_PREFIX + match[1], { recipe, metadata: match[2] === "meta" });
+  }
+  return applied;
+}
+
+function currentIO(): string {
+  const file = r2.cmdj("ij")?.core;
+  return JSON.stringify([file?.fd, file?.file]);
+}
+
+function findPattern(instance: PatternInstance, path: string[]): Pattern | undefined {
+  let pattern = instance.patterns.find((p) => p.name === path[0]);
+  for (const part of path.slice(1)) {
+    if (!pattern) return undefined;
+    if (pattern.kind === "array" && /^\d+$/.test(part)) pattern = pattern.entry(Number(part));
+    else if (pattern.kind === "pointer" && part === "deref") pattern = pattern.pointee;
+    else pattern = pattern.member(part);
+  }
+  return pattern;
 }
 
 /** Integers read better in hex in the disassembly; everything else as formatted. */
@@ -488,17 +546,32 @@ function commentValue(inst: PatternInstance, p: Pattern): string {
 }
 
 function annotationScript(targets: PatternTarget[], out: Out, withMetadata: boolean): void {
+  const io = currentIO();
   const commands = ["fs+hexpat"];
-  for (const target of targets) appendAnnotations(target, commands, withMetadata);
+  const recipes = new Map<number, AnnotationRecipe>();
+  for (const { recipe } of appliedExports().values()) nextRecipe = Math.max(nextRecipe, recipe);
+  for (const { session, placement, selection } of targets) {
+    const path = selection ? patternPath(selection) : undefined;
+    const scope = annotationScope(session, placement, path);
+    const { file, source, program, host } = session;
+    const recipe = placement
+      ? { scope, io, source: { file, source, program, host }, placement }
+      : { scope, io, sessionScope: annotationScope(session), path };
+    const id = ++nextRecipe;
+    recipes.set(id, recipe);
+    quietly(host, () => appendAnnotations(scope, session, commands, withMetadata, path, selection));
+    // The marker is written by the emitted script, so a preview does not apply the scope.
+    commands.push("k " + appliedKey(scope) + "=" + (withMetadata ? "meta." : "flags.") + id);
+  }
   commands.push("fs-");
+  for (const [id, recipe] of recipes) annotationRecipes.set(id, recipe);
   out.push(commands.join("\n"));
 }
 
-function appendAnnotations(target: PatternTarget, commands: string[], withMetadata: boolean): void {
-  const { instance: inst, host } = target.session;
+function appendAnnotations(scope: string, session: Session, commands: string[], withMetadata: boolean, selectionPath?: string[], selection?: Pattern): void {
+  const inst = currentInstance(session);
+  const { host } = session;
   const base = host.baseAddress;
-  const selectionPath = target.selection ? patternPath(target.selection) : undefined;
-  const scope = annotationScope(target, selectionPath);
   const metadata: string[] = [];
   const names = new Map<string, number>();
   commands.push("f-" + scope + ".*");
@@ -513,11 +586,11 @@ function appendAnnotations(target: PatternTarget, commands: string[], withMetada
     const color = patternColor(p);
     commands.push("f " + name + " " + Math.max(1, p.size) + " @ " + addr);
     if (color) commands.push("fc " + name + "=rgb:" + color);
-    if (p.comment) commands.push("fC " + name + " " + sanitize(printable(p.comment, 256)));
+    if (p.comment) commands.push("fC " + name + " base64:" + b64(printable(p.comment, 256)));
     if (p.kind === "string" || p.kind === "wstring") {
       if (withMetadata) {
         metadata.push("Cs " + p.size + " @ " + addr);
-        metadata.push("CCu " + sanitize(p.typeName + " " + p.name + " = " + printable(String(inst.value(p)))) + " @ " + addr);
+        metadata.push("CCu base64:" + b64(p.typeName + " " + p.name + " = " + printable(String(inst.value(p)))) + " @ " + addr);
       }
       return false;
     }
@@ -527,16 +600,16 @@ function appendAnnotations(target: PatternTarget, commands: string[], withMetada
     }
     if (!withMetadata) return true;
     if (p.kind === "pointer") {
-      metadata.push("CCu " + sanitize(p.typeName + " " + p.name + " = 0x" + (base + Number(inst.value(p))).toString(16)) + " @ " + addr);
+      metadata.push("CCu base64:" + b64(p.typeName + " " + p.name + " = 0x" + (base + Number(inst.value(p))).toString(16)) + " @ " + addr);
       return true;
     }
     if (!p.isComposite() && p.kind !== "padding") {
       if (p.kind !== "bitfield_field") metadata.push("Cd " + p.size + " @ " + addr);
       const t = p.kind === "bitfield_field" ? p.typeName + ":" + p.bits : p.typeName;
-      metadata.push("CCu " + sanitize((t ? t + " " : "") + p.name + " = " + commentValue(inst, p)) + " @ " + addr);
+      metadata.push("CCu base64:" + b64((t ? t + " " : "") + p.name + " = " + commentValue(inst, p)) + " @ " + addr);
     }
     return true;
-  }, targetPatterns(target));
+  }, selection ? [selection] : inst.patterns);
   if (metadata.length) {
     commands.push("CS+" + scope, "C-*");
     for (const command of metadata) commands.push(command);
@@ -556,17 +629,84 @@ function annotationCleanup(out: Out): void {
       out.push("CS-" + name);
     }
   }
+  for (const scope of appliedExports().keys()) out.push("k " + appliedKey(scope) + "=");
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function clearAnnotations(scope: string): void {
+  r2.cmd("fs+hexpat\nf-" + scope + ".*\nfs-\nCS-" + scope);
+}
+
+/** Rebuild each loaded layout, then replace only annotation scopes that were applied. */
+function refresh(out: Out, written = false): number {
+  let layouts = 0, scopes = 0;
+  const problems: string[] = [];
+  const loaded = new Map<string, Session>();
+  for (const session of sessions) {
+    const { program, host, file } = session;
+    loaded.set(annotationScope(session), session);
+    try {
+      session.instance = quietly(host, () => evaluate(program, host));
+      session.stale = undefined;
+      layouts++;
+    } catch (error) {
+      session.instance = undefined;
+      session.stale = errorText(error);
+      problems.push(file + ": layout is stale (" + session.stale + ")");
+    }
+  }
+
+  const applied = appliedExports();
+  const io = applied.size ? currentIO() : "";
+  for (const [scope, settings] of applied) {
+    const recipe = annotationRecipes.get(settings.recipe);
+    if (!recipe || recipe.scope !== scope || recipe.io !== io) continue;
+    try {
+      let session: Session | undefined;
+      let selection: Pattern | undefined, path: string[] | undefined;
+      if ("placement" in recipe) {
+        session = decodePlacement(recipe.source, recipe.placement);
+      } else {
+        session = loaded.get(recipe.sessionScope);
+        if (!session) continue; // An unloaded source leaves its exported snapshot in r2.
+        path = recipe.path;
+        if (path && session.instance) selection = findPattern(session.instance, path);
+      }
+      if (!session.instance || (path && !selection)) {
+        clearAnnotations(scope);
+        continue;
+      }
+      const commands = ["fs+hexpat"];
+      quietly(session.host, () => appendAnnotations(scope, session, commands, settings.metadata, path, selection));
+      commands.push("fs-");
+      r2.cmd(commands.join("\n"));
+      scopes++;
+    } catch (error) {
+      clearAnnotations(scope);
+      const file = "placement" in recipe ? recipe.source.file : loaded.get(recipe.sessionScope)?.file;
+      problems.push((file || scope) + ": could not refresh annotations (" + errorText(error) + ")");
+    }
+  }
+
+  if (!written) out.push("refreshed " + layouts + (layouts === 1 ? " layout" : " layouts") +
+    " and " + scopes + (scopes === 1 ? " annotation scope" : " annotation scopes"));
+  for (const problem of problems) console.error("hexpat: " + (written ? "bytes written, " : "") + problem);
+  return problems.length;
 }
 
 function list(out: Out, json: boolean): void {
   if (json) {
     out.push(JSON.stringify(sessions.map((s, i) => ({
-      index: i, file: s.file, base: s.host.baseAddress,
-      patterns: s.instance.patterns.map((p) => ({ name: p.name, type: p.typeName, addr: s.host.baseAddress + p.offset, size: p.size })),
+      index: i, file: s.file, base: s.host.baseAddress, stale: s.stale,
+      patterns: (s.instance?.patterns || []).map((p) => ({ name: p.name, type: p.typeName, addr: s.host.baseAddress + p.offset, size: p.size })),
     }))));
     return;
   }
   sessions.forEach((s, i) => {
+    if (!s.instance) { out.push(i + " " + s.file + " (stale: " + s.stale + ")"); return; }
     out.push(i + " " + s.file + " (" + s.instance.patterns.length + " patterns)");
     for (const p of s.instance.patterns) {
       out.push("  0x" + (s.host.baseAddress + p.offset).toString(16).padStart(8, "0") + " " + String(p.size).padStart(6) + "  " + p.name + " (" + p.typeName + ")");
@@ -594,13 +734,14 @@ function stats(ss: Session[]): string {
   const comp: string[] = [];
   let enums = 0, fns = 0, patterns = 0, size = 0;
   for (const s of ss) {
+    const instance = currentInstance(s);
     for (const st of s.program.body) {
       if (st.s === "struct" || st.s === "union" || st.s === "bitfield") comp.push(st.ns.concat(st.name).join("::") + ":" + countFields(st.body));
       else if (st.s === "enum") enums++;
       else if (st.s === "fn") fns++;
     }
-    patterns += s.instance.patterns.length;
-    for (const p of s.instance.patterns) size += p.size;
+    patterns += instance.patterns.length;
+    for (const p of instance.patterns) size += p.size;
   }
   return "types " + comp.length + (comp.length ? " (" + comp.join(" ") + ")" : "") +
     " enums " + enums + " fns " + fns + " patterns " + patterns + " size " + size;
@@ -612,7 +753,7 @@ function hexpatCommand(cmd: string): void {
   const rest = cmd.substr(sub === " " || sub === "" ? 6 : 7).trim();
   const args = rest.split(/\s+/).filter((x) => x);
   try {
-    for (const s of sessions) s.instance.invalidateData();
+    for (const s of sessions) s.instance?.invalidateData();
     switch (sub) {
       case "?": case "h": for (const l of HELP) out.push(l); break;
       case "": case " ":
@@ -621,7 +762,7 @@ function hexpatCommand(cmd: string): void {
         if (targets.length === 0 && args.length === 0) {
           out.push("no patterns loaded, run 'hexpat?' for help");
         } else {
-          for (const s of targets) s.instance.dump(out.push, s.host.baseAddress);
+          for (const s of targets) currentInstance(s).dump(out.push, s.host.baseAddress);
         }
         break;
       case "+": {
@@ -629,7 +770,7 @@ function hexpatCommand(cmd: string): void {
         if (!a.file) { out.push("Usage: hexpat+ [-I dir] file"); break; }
         const s = load(a.file, a.includeDirs);
         sessions.push(s);
-        if (!a.quiet) out.push((sessions.length - 1) + " " + s.file + " (" + s.instance.patterns.length + " patterns)");
+        if (!a.quiet) out.push((sessions.length - 1) + " " + s.file + " (" + currentInstance(s).patterns.length + " patterns)");
         break;
       }
       case "-": {
@@ -647,7 +788,7 @@ function hexpatCommand(cmd: string): void {
       }
       case "j": {
         const all: any[] = [];
-        for (const s of target(parseArgs(args), true)) for (const j of toJson(s.instance, { base: s.host.baseAddress })) all.push(j);
+        for (const s of target(parseArgs(args), true)) for (const j of toJson(currentInstance(s), { base: s.host.baseAddress })) all.push(j);
         out.push(JSON.stringify(all));
         break;
       }
@@ -668,14 +809,27 @@ function hexpatCommand(cmd: string): void {
       }
       case "e": {
         if (!rest) { out.push("Usage: hexpate expr (e.g. header.value = 3)"); break; }
-        let s = sessions[sessions.length - 1];
-        if (!s) {
-          // no pattern loaded: evaluate against the current data with an empty program
-          s = { file: "", source: "", program: { pragmas: [], body: [] }, instance: evaluate(compile("", undefined), new R2Host(r2, R2Host.binBaseAddress(r2))), host: new R2Host(r2) };
+        const session = sessions[sessions.length - 1];
+        const host = session?.host || new R2Host(r2, R2Host.binBaseAddress(r2));
+        const instance = session ? currentInstance(session) : evaluate(compile("", undefined), host);
+        const writes = host.writes;
+        let completed = false;
+        try {
+          const value = instance.evaluateExpression(rest);
+          const description = instance.describe(value, host.baseAddress);
+          if (description !== "") out.push(description);
+          completed = true;
+        } finally {
+          if (host.writes !== writes) {
+            const problems = refresh(out, true);
+            if (!completed && !problems) console.error("hexpat: bytes written before expression failed");
+          }
         }
-        const v = s.instance.evaluateExpression(rest);
-        const d = s.instance.describe(v, s.host.baseAddress);
-        if (d !== "") out.push(d);
+        break;
+      }
+      case "r": {
+        if (rest) out.push("Usage: hexpatr");
+        else refresh(out);
         break;
       }
       case "p": patternCommand(cmd.substring(7), out); break;
@@ -687,7 +841,7 @@ function hexpatCommand(cmd: string): void {
     }
   } catch (e) {
     out.flush();
-    console.error("hexpat: " + (e instanceof PatternError ? "error: " + e.message : e instanceof Error ? e.message : String(e)));
+    console.error("hexpat: " + (e instanceof PatternError ? "error: " : "") + errorText(e));
     return;
   }
   out.flush();
@@ -705,7 +859,7 @@ function hexpatCommand(cmd: string): void {
       call: function (cmd: string) {
         if (!cmd.startsWith("hexpat")) return false;
         const c = cmd.charAt(6);
-        if (c !== "" && " ?h+-j*lespmtx".indexOf(c) < 0) return false;
+        if (c !== "" && " ?h+-j*lesprmtx".indexOf(c) < 0) return false;
         hexpatCommand(cmd);
         return true;
       },

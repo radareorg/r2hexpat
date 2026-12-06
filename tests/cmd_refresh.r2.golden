@@ -1,0 +1,62 @@
+rgb:123456
+rgb:123456
+k hexpat/exports/821f9e87907bb816=meta.4
+k hexpat/exports/06e34d4cfcdc8ba8=meta.5
+-- a typed edit rebuilds the tree, hexdump and applied scopes
+0x00000007  <ESC>[38;2;228;207;110m43<ESC>[0m  <ESC>[38;2;228;207;110mC<ESC>[0m
+5 (0x5)
+items (Entry[1]) @ 0x00000001 size=1
+`- [0] (Entry) @ 0x00000001 size=1
+   `- code (u8) @ 0x00000001 = 3 (0x3)
+0x00000007  43  C
+{"addr":7,"size":1,"patterns":[]}
+0x00000000 5 hexpat.gen.066a9e50a055c5d9.record
+0x00000000 1 hexpat.gen.066a9e50a055c5d9.record.count
+0x00000001 1 hexpat.gen.066a9e50a055c5d9.record.items
+0x00000001 1 hexpat.gen.066a9e50a055c5d9.record.items.0
+0x00000001 1 hexpat.gen.066a9e50a055c5d9.record.items.0.code
+0x00000002 3 hexpat.gen.066a9e50a055c5d9.record.label
+0x00000010 1 hexpat.gen.821f9e87907bb816.value.count
+u8 count = 0x1
+Cd 1 @ 0x00000000
+Cd 1 @ 0x00000001
+-- external writes refresh one-shot placements and preserve flags-only export
+refreshed 1 layout and 2 annotation scopes
+0x00000010 5 hexpat.gen.821f9e87907bb816.value
+0x00000010 1 hexpat.gen.821f9e87907bb816.value.count
+0x00000011 1 hexpat.gen.821f9e87907bb816.value.items
+0x00000011 1 hexpat.gen.821f9e87907bb816.value.items.0
+0x00000011 1 hexpat.gen.821f9e87907bb816.value.items.0.code
+0x00000012 3 hexpat.gen.821f9e87907bb816.value.label
+    6 . hexpat.gen.066a9e50a055c5d9
+-- a write followed by a failed expression still refreshes the layout
+8 (0x8)
+0x00000004 1 hexpat.gen.066a9e50a055c5d9.record.items.1.code
+0x00000004 1 hexpat.gen.194b7118ad1ee493.record.items.1.code
+-- failed reevaluation reports the successful write and clears stale annotations
+ff
+0 tests/annotation_types.pat (stale: assertion failed "record count exceeds 4" (tests/annotation_types.pat:7:5))
+[{"index":0,"file":"tests/annotation_types.pat","base":0,"stale":"assertion failed \"record count exceeds 4\" (tests/annotation_types.pat:7:5)","patterns":[]}]
+0x00000000  ff  .
+{"addr":0,"size":1,"patterns":[],"stale":[{"file":"tests/annotation_types.pat","error":"assertion failed \"record count exceeds 4\" (tests/annotation_types.pat:7:5)"}]}
+0x00000010 1 hexpat.gen.821f9e87907bb816.value.count
+my comment
+2
+-- correcting the bytes restores previously applied scopes
+refreshed 1 layout and 3 annotation scopes
+8 (0x8)
+0x00000004 1 hexpat.gen.066a9e50a055c5d9.record.items.1.code
+0x00000004 1 hexpat.gen.194b7118ad1ee493.record.items.1.code
+   10 . hexpat.gen.066a9e50a055c5d9
+    2 . hexpat.gen.194b7118ad1ee493
+-- cleanup prevents refresh from bringing removed annotations back
+refreshed 1 layout and 0 annotation scopes
+5 (0x5)
+0x00000000 1 keep
+my comment
+hexpat: bytes written before expression failed
+hexpat: error: assertion failed "assignment failed after writing" (tests/annotation_types.pat:19:5)
+hexpat: bytes written, tests/annotation_types.pat: layout is stale (assertion failed "record count exceeds 4" (tests/annotation_types.pat:7:5))
+hexpat: tests/annotation_types.pat: layout is stale, fix the bytes and run hexpatr
+hexpat: tests/annotation_types.pat: layout is stale, fix the bytes and run hexpatr
+hexpat: bytes written, tests/annotation_types.pat: layout is stale (assertion failed "record count exceeds 4" (tests/annotation_types.pat:7:5))

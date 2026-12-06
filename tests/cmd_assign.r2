@@ -52,6 +52,15 @@ e io.cache=false
 hexpate header.value= 3
 p8 4 @ 0
 hexpate header.value + 0
+?e -- writes re-evaluate layouts that depend on the data
+e io.cache=true
+wx 02000000 @ 0
+hexpat -q base64:c3RydWN0IFIgeyB1OCBjb3VudDsgdTggcGFkWzNdOyB1OCBkYXRhW2NvdW50XTsgfTsgUiByIEAgMDs=
+hexpate sizeof(r)
+hexpate r.count = 5
+hexpate sizeof(r)
+hexpatt r.data
+wcr
 ?e -- base addresses also apply to writes
 e io.cache=true
 omv 1 0x1000

@@ -57,6 +57,10 @@ f-hexpat.gen.*
 fs-
 CS-hexpat.gen.066a9e50a055c5d9
 CS-hexpat.gen.a3c97bce09d8fe28
+k hexpat/exports/066a9e50a055c5d9=
+k hexpat/exports/7e9206956466a5b4=
+k hexpat/exports/a3c97bce09d8fe28=
+k hexpat/exports/bbdc3c74d77bbce4=
     1 * review
 0x00000000 1 review.keep
 0x00000020 1 hexpat.manual

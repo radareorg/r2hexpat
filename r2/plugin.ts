@@ -6,6 +6,7 @@
 import { compile, evaluate, decodeType, pragma, toJson, patternToJson, dumpTree, patternColor, walkPatterns, patternsInRange,
   HexpatHost, PatternError, PatternInstance, Pattern, PatternJson, PatternMatch, SearchPattern } from "../lib/index";
 import * as A from "../lib/ast";
+import { uintN } from "../lib/bigint";
 import { fixedLayout } from "../lib/search";
 import { PatternRangeIndex } from "../lib/output";
 import { dumpHexView, fieldPath, matchColor } from "./hexview";
@@ -573,7 +574,7 @@ function annotationScope({ source, host }: PatternSource, placement?: Placement,
   const key = JSON.stringify([source, host.includeDirs, host.baseAddress, placement, path]);
   let hash = 0xcbf29ce484222325n;
   for (let i = 0; i < key.length; i++) {
-    hash = BigInt.asUintN(64, (hash ^ BigInt(key.charCodeAt(i))) * 0x100000001b3n);
+    hash = uintN(64, (hash ^ BigInt(key.charCodeAt(i))) * 0x100000001b3n);
   }
   return ANNOTATION_PREFIX + hash.toString(16).padStart(16, "0");
 }

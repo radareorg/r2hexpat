@@ -1915,13 +1915,13 @@ fn summaryOf(ref auto pattern) {
 };
 
 fn enumName(str qualified) {
-    u32 start = 0;
-    for (u32 i = 1, i < std::string::length(qualified), i = i + 1) {
-        if (std::string::at(qualified, i - 1) == ':' && std::string::at(qualified, i) == ':') {
-            start = i + 1;
+    auto length = std::string::length(qualified);
+    for (auto i = length, i > 1, i = i - 1) {
+        if (std::string::at(qualified, i - 1) == ':' && std::string::at(qualified, i - 2) == ':') {
+            return std::string::substr(qualified, i, length - i);
         }
     }
-    return std::string::substr(qualified, start, std::string::length(qualified) - start);
+    return qualified;
 };
 
 #ifdef __MEMORY__

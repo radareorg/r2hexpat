@@ -166,6 +166,11 @@ export class SearchPattern {
   }
   isDefined(path: string): boolean { return this.state(path) === "set"; }
 
+  /** Counts for listings that only need the state of the whole search pattern. */
+  fieldCounts(): { defined: number; fields: number } {
+    return { defined: this.values.size, fields: this.leaves.size };
+  }
+
   /** Unset leaves return undefined; aggregates return only their defined values. */
   get(path = ""): any {
     const p = this.node(path);

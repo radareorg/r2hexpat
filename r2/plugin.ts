@@ -288,7 +288,7 @@ function patternCommand(tail: string, out: Out): void {
   };
   if (mode === "l") {
     const items = Array.from(searchPatterns, ([name, p]) => ({ name, type: p.type, size: p.size, alignment: p.alignment,
-      state: p.state(), defined: p.fields().filter((f) => f.defined).length, fields: p.fields().length }));
+      state: p.state(), ...p.fieldCounts() }));
     if (rest === "j") out.push(JSON.stringify(items));
     else if (rest) throw new Error("Usage: hexpatpl[j]");
     else for (const i of items) out.push(i.name + " " + i.type + " size=" + i.size + " align=" + i.alignment + " fields=" + i.defined + "/" + i.fields);

@@ -354,16 +354,19 @@ export function formatString(ev: PatternInstance, fmt: string, args: any[]): str
   return out;
 }
 
+const FORMAT_SPEC = /^(?:(.)?([<>^]))?([+ -])?(#)?(0)?(\d+)?(?:\.(\d+))?([a-zA-Z])?$/;
+
 function formatOne(ev: PatternInstance, v: any, spec: string): string {
-  const m = spec.match(/^(?:(.)?([<>^]))?([+ -])?(#)?(0)?(\d+)?(?:\.(\d+))?([a-zA-Z])?$/);
-  if (!m) ev.error("invalid format specifier '" + spec + "'");
-  const [, fill, align, sign, alt, zero, width, prec, type] = m;
+  const m = spec ? FORMAT_SPEC.exec(spec) : undefined;
+  if (m === null) ev.error("invalid format specifier '" + spec + "'");
   if (v instanceof Pattern) {
     // arguments decay like rvalues: scalars and transformed patterns become their
     // value, enums and plain composites are rendered (which applies [[format]])
     const d = ev.decay(v);
     v = d instanceof Pattern || v.enumInfo ? ev.formatPattern(v) : d;
   }
+  if (!m) return ev.toStr(v);
+  const [, fill, align, sign, alt, zero, width, prec, type] = m;
   let s: string;
   if (typeof v === "bigint" || typeof v === "boolean" && type || (v instanceof Chr && type && type !== "c")) {
     let n = typeof v === "bigint" ? v : v instanceof Chr ? BigInt(v.c) : v ? 1n : 0n;

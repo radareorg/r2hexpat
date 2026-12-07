@@ -55,6 +55,8 @@ be double big_number @ 28;
 float16 half @ 36;
 struct PointerHeader { u8 *ptr : u8; };
 PointerHeader pointers @ 40;
+be s64 big_signed @ 48;
+le u64 little_unsigned @ 56;
 const u8 fixed = 7;
 fn set_value(auto v) {
     auto old = alias + 0;
@@ -152,6 +154,10 @@ bytes(0, [9, 0, 0, 0]);
 edit.evaluateExpression("pointers.ptr = 48");
 bytes(40, [48]);
 check(edit.value(edit.get("pointers")!.member("ptr")!) === 48n, "pointer assignment wrote pointee instead of pointer");
+edit.evaluateExpression("big_signed = -2");
+bytes(48, [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xfe]);
+edit.evaluateExpression("little_unsigned = 0xffeeddccbbaa9988");
+bytes(56, [0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff]);
 editData[0] = 10;
 check(edit.evaluateExpression("header.value + 0") === 10n, "external host write is stale");
 

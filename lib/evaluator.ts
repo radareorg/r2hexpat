@@ -1110,7 +1110,20 @@ export class PatternInstance {
   private encodeInt(v: bigint, size: number, be: boolean): Uint8Array {
     const b = new Uint8Array(size);
     let x = uintN(size * 8, v);
-    for (let i = 0; i < size; i++) { b[be ? size - 1 - i : i] = Number(x & 0xffn); x >>= 8n; }
+    if (size <= 4) {
+      let n = Number(x);
+      for (let i = 0; i < size; i++) {
+        b[be ? size - 1 - i : i] = n & 0xff;
+        n >>>= 8;
+      }
+    } else if (size === 8) {
+      new DataView(b.buffer).setBigUint64(0, x, !be);
+    } else {
+      for (let i = 0; i < size; i++) {
+        b[be ? size - 1 - i : i] = Number(x & 0xffn);
+        x >>= 8n;
+      }
+    }
     return b;
   }
 

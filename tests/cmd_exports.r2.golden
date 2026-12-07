@@ -1,0 +1,48 @@
+-- export commands
+Usage: hexpat*[fct?] [options]
+| hexpat* or hexpat*f [--meta] [-I dir] [file]  flag and color commands (.hexpat*f applies them)
+| hexpat*c [-f file] [-I dir] [-a N] Type [address]  C declaration for to
+| hexpat*t [-f file] [-I dir] [-a N] Type [address]  named pf format (.hexpat*t registers it)
+| hexpat*?   show export help
+| type exports default to the last loaded file and a fixed packed layout
+| -a/--align 1|2|4|8|16 selects fixed layout alignment
+| pass an address to export one concrete layout from the current bytes
+| C export: hexpat*c -f types.hexpat Header > /tmp/header.h
+| pf example: .hexpat*t -f types.hexpat Header; pf.Header @ 0x100
+-- flag export and application
+fc hexpat.gen.9ac5906f15d16c38.header.tag=rgb:ff8800
+rgb:ff8800
+0x00000020 1 hexpat.gen.9ac5906f15d16c38.header.tag
+-- standalone pf format
+pf.Record bew[2].e[2]n2 tag length samples
+9
+[{"name":"tag","type":"b","offset":32,"value":1},{"name":"length","type":"w","offset":33,"value":4660},{"name":"samples","type":"n2","offset":37,"values":[-1,-32768]}]
+[{"name":"tag","type":"b","offset":32,"value":1},{"name":"length","type":"w","offset":33,"value":4660},{"name":"samples","type":"n2","offset":37,"values":[-1,-32768]}]
+-- concrete data-dependent layouts
+[{"name":"count","type":"b","offset":64,"value":2},{"name":"values","type":"N2","offset":65,"values":[4660,22136]}]
+struct Counted {
+  char count;
+  char values[4];
+};
+-- C exports preserve layout and existing types
+#include <stdint.h>
+
+struct WordPair {
+  uint32_t first;
+  int32_t second;
+};
+struct Record {
+  char tag;
+  char length[2];
+  char padding_3[2];
+  char samples[4];
+};
+kept
+char,0,0
+char,1,2
+char,5,4
+9
+-- the selected exports leave the loaded pattern available
+0 tests/export_types.pat (1 patterns)
+  0x00000020      9  header (Record)
+hexpat: error: layout depends on unset field 'count' (tests/export_types.pat:13:10)

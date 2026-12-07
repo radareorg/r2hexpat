@@ -6,7 +6,9 @@
 import { compile, evaluate, decodeType, pragma, toJson, patternToJson, dumpTree, patternColor, walkPatterns, patternsInRange,
   HexpatHost, PatternError, PatternInstance, Pattern, PatternJson, PatternMatch, SearchPattern } from "../lib/index";
 import * as A from "../lib/ast";
+import { fixedLayout } from "../lib/search";
 import { dumpHexView, fieldPath, matchColor } from "./hexview";
+import { cStruct, exportLayout, printFormat } from "./layout";
 
 /** Host accessing r2 I/O (`p8`/`wx`), translated by a base address. */
 export class R2Host implements HexpatHost {
@@ -85,7 +87,7 @@ const HELP = [
   "| hexpat- [n]                  unload all loaded files (or the nth)",
   "| hexpat-v                     show the r2hexpat version",
   "| hexpatj [file]               show the patterns as JSON",
-  "| hexpat* [--meta] [file]      export flags, colors and flag comments (use --meta for address metadata)",
+  "| hexpat*[fct?] ...            export flags, C declarations or pf formats (hexpat*? for help)",
   "| hexpat-*                     export cleanup of generated annotations (.hexpat-* applies it)",
   "| hexpatl[j]                   list the loaded files and their top-level patterns",
   "| hexpats [file]               one-line summary (types, fields, patterns) or the error, for status bars",
@@ -159,6 +161,19 @@ const MAGIC_HELP = [
   "| integers/enums print raw hex; padding is omitted; dynamic layouts and unsupported fields are rejected",
   "| export: hexpatm -f demo/test.hexpat MachHeader > /tmp/macho.magic",
   "| decode: pm /tmp/macho.magic @ 0  (increase block size with b if the header is larger)",
+];
+
+const EXPORT_HELP = [
+  "Usage: hexpat*[fct?] [options]",
+  "| hexpat* or hexpat*f [--meta] [-I dir] [file]  flag and color commands (.hexpat*f applies them)",
+  "| hexpat*c [-f file] [-I dir] [-a N] Type [address]  C declaration for to",
+  "| hexpat*t [-f file] [-I dir] [-a N] Type [address]  named pf format (.hexpat*t registers it)",
+  "| hexpat*?   show export help",
+  "| type exports default to the last loaded file and a fixed packed layout",
+  "| -a/--align 1|2|4|8|16 selects fixed layout alignment",
+  "| pass an address to export one concrete layout from the current bytes",
+  "| C export: hexpat*c -f types.hexpat Header > /tmp/header.h",
+  "| pf example: .hexpat*t -f types.hexpat Header; pf.Header @ 0x100",
 ];
 
 const TREE_HELP = [
@@ -311,6 +326,50 @@ function magicCommand(rest: string, out: Out): void {
   out.push(p.toMagic());
 }
 
+function patternAddress(expr: string): number {
+  const address = Number(r2.cmdj("?j " + expr)?.uint64);
+  if (!Number.isSafeInteger(address) || address < 0) throw new Error("invalid address");
+  return address;
+}
+
+function exportCommand(tail: string, out: Out): void {
+  const mode = tail[0] && !/\s/.test(tail[0]) ? tail[0] : "";
+  const rest = (mode ? tail.substring(1) : tail).trim();
+  if ((mode === "?" && !rest) || (!mode && ["-h", "--help"].includes(rest))) {
+    for (const line of EXPORT_HELP) out.push(line);
+    return;
+  }
+  if (!mode || mode === "f") {
+    const opts = parseArgs(rest.split(/\s+/).filter(Boolean), true);
+    annotationScript(target(opts, true).map((session) => ({ session })), out, opts.metadata);
+    return;
+  }
+  if (mode !== "c" && mode !== "t") throw new Error("unknown export mode; see hexpat*?");
+  const opts = patternOptions(rest), type = word(opts.rest);
+  if (!type.value) throw new Error("missing export type; see hexpat*?");
+  const program = searchProgram(opts.file, opts.includeDirs);
+  let root: Pattern;
+  if (type.rest) {
+    if (opts.alignment !== undefined) throw new Error("--align requires a fixed layout without an address");
+    const address = patternAddress(type.rest);
+    const host = new R2Host(r2, programBase(program));
+    const input = { size: () => host.size(), read: (offset: number, size: number) => host.read(offset, size) };
+    root = decodeType(program, type.value, input, address - host.baseAddress).patterns[0];
+  } else {
+    root = fixedLayout(program, type.value, { alignment: opts.alignment, maxFields: 4096 }).root;
+  }
+  const layout = exportLayout(root);
+  const bigEndian = r2.cmd("e cfg.bigendian").trim() === "true";
+  if (mode === "c") {
+    out.push(cStruct(r2, layout, bigEndian));
+  } else {
+    const command = printFormat(layout, bigEndian);
+    if (Number(r2.cmd("pfs " + command.substring(command.indexOf(" ") + 1)).trim()) !== layout.size)
+      throw new Error("pf cannot preserve the layout of " + layout.name);
+    out.push(command);
+  }
+}
+
 function treeCommand(tail: string, out: Out): void {
   const mode = tail[0] && "j*?".includes(tail[0]) ? tail[0] : "";
   const rest = (mode ? tail.substring(1) : tail).trim();
@@ -343,9 +402,7 @@ function treeCommand(tail: string, out: Out): void {
       const host = new R2Host(r2, programBase(program));
       host.includeDirs = opts.file ? opts.includeDirs : last.host.includeDirs;
       host.quiet = true;
-      const number = r2.cmdj("?j " + (arg.rest || "$$"));
-      const address = Number(number ? number.uint64 : undefined);
-      if (!Number.isSafeInteger(address) || address < 0) throw new Error("invalid address");
+      const address = patternAddress(arg.rest || "$$");
       const source = { file: opts.file || last.file, source: opts.file || last.source, program, host };
       const placement = { type: arg.value, address };
       targets = [{ session: decodePlacement(source, placement), placement }];
@@ -792,11 +849,7 @@ function hexpatCommand(cmd: string): void {
         out.push(JSON.stringify(all));
         break;
       }
-      case "*": {
-        const opts = parseArgs(args, true);
-        annotationScript(target(opts, true).map((session) => ({ session })), out, opts.metadata);
-        break;
-      }
+      case "*": exportCommand(cmd.substring(7), out); break;
       case "l": list(out, rest === "j" || args[0] === "j"); break;
       case "s": {
         // errors go to stdout too, so frontends get a single line in any case

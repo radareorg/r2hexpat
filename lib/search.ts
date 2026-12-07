@@ -40,6 +40,25 @@ class ScratchMemory implements Memory {
   reset(): void { this.data = new SparseMemory(); }
 }
 
+/** Resolve a fixed layout without reading the open file. */
+export function fixedLayout(program: A.Program, type: string, options: SearchOptions = {}) {
+  const maxSize = options.maxSize ?? 0x100000;
+  const maxFields = options.maxFields ?? 0x10000;
+  if (!Number.isSafeInteger(maxSize) || maxSize <= 0 || !Number.isSafeInteger(maxFields) || maxFields <= 0)
+    throw new Error("layout limits must be positive integers");
+  const abi = program.pragmas.filter(([k]) => k === "abi").map(([, v]) => v.trim()).pop();
+  if (abi && abi !== "packed" && options.alignment === undefined)
+    throw new Error("specify --align (API: alignment) for this layout; target ABI is not inferred");
+  const memory = new ScratchMemory(maxSize);
+  const context = new PatternInstance(program, memory, {}, () => undefined);
+  context.prepareTypes();
+  // Bound construction too, including arrays of zero-sized aggregate entries.
+  context.arrayLimit = context.arrayLimit > 0 ? Math.min(context.arrayLimit, maxFields) : maxFields;
+  if (!(context.patternLimit > 0)) context.patternLimit = 0x100000;
+  const root = context.instantiateType(type, options);
+  return { root, memory, context, maxFields };
+}
+
 /**
  * A fixed type instantiated without a backing address. Fields start unset,
  * including zero-valued fields. Only explicit assignments contribute mask bits.
@@ -55,20 +74,9 @@ export class SearchPattern {
   private values = new Map<string, Value>();
 
   constructor(program: A.Program, type: string, options: SearchOptions = {}) {
-    const maxSize = options.maxSize === undefined ? 0x100000 : options.maxSize;
-    const maxFields = options.maxFields === undefined ? 0x10000 : options.maxFields;
-    if (!Number.isSafeInteger(maxSize) || maxSize <= 0 || !Number.isSafeInteger(maxFields) || maxFields <= 0)
-      throw new Error("search limits must be positive integers");
-    const abi = program.pragmas.filter(([k]) => k === "abi").map(([, v]) => v.trim()).pop();
-    if (abi && abi !== "packed" && options.alignment === undefined)
-      throw new Error("specify --align (API: alignment) for this layout; target ABI is not inferred");
-    this.memory = new ScratchMemory(maxSize);
-    this.context = new PatternInstance(program, this.memory, {}, () => undefined);
-    this.context.prepareTypes();
-    // Bound construction too, including arrays of zero-sized aggregate entries.
-    this.context.arrayLimit = this.context.arrayLimit > 0 ? Math.min(this.context.arrayLimit, maxFields) : maxFields;
-    if (!(this.context.patternLimit > 0)) this.context.patternLimit = 0x100000;
-    const root = this.context.instantiateType(type, options);
+    const { root, memory, context, maxFields } = fixedLayout(program, type, options);
+    this.memory = memory;
+    this.context = context;
     if (!root.isComposite() || !root.size) throw new Error("search type must be a nonempty struct, union or bitfield");
     this.type = root.typeName;
     this.size = root.size;

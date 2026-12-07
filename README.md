@@ -31,7 +31,10 @@ Commands (all output goes through r2's console, so `~grep` and `|` work):
 | `hexpat- [n]` | unload all loaded files (or the nth) |
 | `hexpat-v` | show the r2hexpat version |
 | `hexpatj [file]` | patterns as JSON (`hexpatj~{}` to indent) |
-| `hexpat* [--meta] [file]` | export flags, colors and flag comments, with optional address comments and data hints (`.hexpat*` applies them) |
+| `hexpat*f [--meta] [file]` | export flags, colors and flag comments, with optional address metadata (`hexpat*` is an alias) |
+| `hexpat*c [options] Type [address]` | export a C declaration for cparse |
+| `hexpat*t [options] Type [address]` | export a named `pf` format (`.hexpat*t` registers it) |
+| `hexpat*?` | export syntax and examples |
 | `hexpat-*` | export cleanup of generated annotations (`.hexpat-*` applies it) |
 | `hexpatl[j]` | list loaded files and their top-level patterns |
 | `hexpate expr` | evaluate an expression or assignment in the last loaded file (`hexpate sizeof(header)`, `hexpate header.value = 3`) |
@@ -92,7 +95,7 @@ also colors the rows. Enclosing aggregate colors apply to members that have no
 explicit color of their own. `hexpattj` and `hexpatj` expose `color`, `comment`,
 `displayName` and evaluated `attributes` in JSON.
 
-`hexpat*` and `hexpatt*` export flags in the `hexpat` flagspace. Flag names
+`hexpat*f`, `hexpat*` and `hexpatt*` export flags in the `hexpat` flagspace. Flag names
 have the form `hexpat.gen.<scope>.<field.path>`, including the full path for
 nested selections. Each loaded source, type placement and selected subtree
 has its own scope. Reapplying the same target replaces its previous flags
@@ -120,6 +123,34 @@ f~.value.count
 pxa 16 @ 0x10
 .hexpat-*
 ```
+
+### Export one representation
+
+The following commands run in r2 with the plugin loaded.
+
+```text
+.hexpat*f tests/export_types.pat
+hexpat*c -f tests/export_types.pat WordPair > /tmp/word_pair.h
+to /tmp/word_pair.h
+.hexpat*t -f tests/export_types.pat Record
+pf.Record @ 0x20
+```
+
+Use the dot prefix to apply the flag script or register the named print format.
+`hexpat*c` prints a header you can import with `to`. Each command selects just
+one representation.
+
+C and `pf` exports use the last loaded source or compile the types from
+`-f file`. They use a fixed packed layout by default. Pass `-a 2`, `4`, `8`,
+or `16` to choose the maximum field alignment. For a data-dependent layout,
+pass a positional address such as `hexpat*t Counted 0x40`. That format describes
+the instance read at that address.
+
+The exporters flatten nested field names and preserve byte offsets and size.
+The C export uses byte storage when cparse cannot preserve a typed layout or
+when a field has a different byte order from the target. Named `pf` formats
+decode numeric fields using the current `cfg.bigendian` as their starting
+byte order. Re-export a format after changing that setting.
 
 `hexpat-*` prints a removal script for flags and metaspaces owned by these
 exports. Apply it with `.hexpat-*`, including after unloading the patterns.

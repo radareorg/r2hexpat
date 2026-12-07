@@ -6,7 +6,7 @@ Usage: hexpat[?+-jl*esprmtx] [args]  # ImHex pattern language
 | hexpat- [n]                  unload all loaded files (or the nth)
 | hexpat-v                     show the r2hexpat version
 | hexpatj [file]               show the patterns as JSON
-| hexpat* [--meta] [file]      export flags, colors and flag comments (use --meta for address metadata)
+| hexpat*[fct?] ...            export flags, C declarations or pf formats (hexpat*? for help)
 | hexpat-*                     export cleanup of generated annotations (.hexpat-* applies it)
 | hexpatl[j]                   list the loaded files and their top-level patterns
 | hexpats [file]               one-line summary (types, fields, patterns) or the error, for status bars

@@ -78,10 +78,13 @@ export function patternToJson(inst: PatternInstance, p: Pattern, opts: JsonOptio
     if (!opts.shallow) j.children = (p.children || []).map((c) => patternToJson(inst, c, opts));
     if (p.formatFn || p.transformFn) j.repr = inst.formatPattern(p);
   } else if (p.kind !== "padding") {
-    j.value = jsonValue(inst.value(p));
-    const repr = inst.formatPattern(p);
-    const plain = typeof j.value === "string" ? j.value : String(j.value);
-    if (repr !== plain) j.repr = repr;
+    const value = inst.value(p);
+    j.value = jsonValue(value);
+    const formatted = p.formatFn || p.transformFn || p.kind === "enum" || p.fieldKind === "enum";
+    if (formatted || (typeof value !== "bigint" && typeof value !== "string" && typeof value !== "boolean")) {
+      const repr = formatted ? inst.formatPattern(p) : inst.toStr(value);
+      if (repr !== String(j.value)) j.repr = repr;
+    }
   }
   return j;
 }

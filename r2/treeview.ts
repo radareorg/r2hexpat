@@ -1,5 +1,5 @@
 import { PatternInstance, Pattern, PatternMatch, patternsInRange } from "../lib/index";
-import { patternByteRange } from "../lib/output";
+import { patternByteRange, PatternRangeIndex } from "../lib/output";
 import { MAIN_SECTION } from "../lib/patterns";
 import { compareFields, foreground, matchColor } from "./hexview";
 
@@ -7,6 +7,7 @@ interface PatternView {
   instance: PatternInstance;
   roots: Pattern[];
   base: number;
+  rangeIndex: PatternRangeIndex;
 }
 
 const ARRAY_ROWS = 8;
@@ -14,8 +15,8 @@ const ARRAY_ROWS = 8;
 /** Render the fields with bare addresses that panels can treat as seek targets. */
 export function dumpPatternView(views: PatternView[], cursor: number, color: number, print: (s: string) => void): void {
   let selected: PatternMatch | undefined;
-  for (const { instance, roots, base } of views) {
-    for (const match of patternsInRange(instance, cursor - base, cursor - base + 1, roots)) {
+  for (const { instance, roots, base, rangeIndex } of views) {
+    for (const match of patternsInRange(instance, cursor - base, cursor - base + 1, roots, rangeIndex)) {
       if (!selected || compareFields(match, selected) < 0) selected = match;
     }
   }

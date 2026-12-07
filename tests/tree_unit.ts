@@ -1,4 +1,5 @@
 import { compile, decodeType, BufferHost, dumpTree, toJson, patternColor, patternsInRange, runHexpat } from "../lib/index";
+import { PatternRangeIndex } from "../lib/output";
 
 export function testTree(): void {
   const check = (ok: boolean, msg: string): void => { if (!ok) throw new Error("tree: " + msg); };
@@ -88,5 +89,23 @@ u8 bytes[1024] @ 32;
   check(paths(14) === "big big.high" && paths(15) === "big big.low", "ordered big-endian bitfield byte ranges");
   check(paths(1054, 1056) === "bytes bytes.1022 bytes.1023" && paths(1056) === "", "lazy array window");
   check(ranges.get("bytes")!.entries?.size === 2, "range lookup only materializes matching lazy entries");
+
+  const arrayData = new Uint8Array(512);
+  arrayData[0] = 192;
+  const arrayLayout = runHexpat(`
+struct Entry {
+  u8 *ptr : u8;
+  u8 placed @ 511 - std::core::array_index();
+};
+Entry rows[96] @ 0;
+`, new BufferHost(arrayData));
+  const rows = arrayLayout.patterns;
+  const index = new PatternRangeIndex();
+  for (const [start, end] of [[0, 3], [31, 33], [95, 96], [192, 193], [193, 194], [447, 449], [511, 512]]) {
+    const indexed = patternsInRange(arrayLayout, start, end, rows, index);
+    const full = patternsInRange(arrayLayout, start, end, rows);
+    check(indexed.length === full.length && indexed.every((m, i) =>
+      m.pattern === full[i].pattern && m.path.join(".") === full[i].path.join(".")), "indexed range matches at " + start);
+  }
   console.log("[test] Address-bound trees OK");
 }

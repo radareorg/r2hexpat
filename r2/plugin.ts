@@ -7,6 +7,7 @@ import { compile, evaluate, decodeType, pragma, toJson, patternToJson, dumpTree,
   HexpatHost, PatternError, PatternInstance, Pattern, PatternJson, PatternMatch, SearchPattern } from "../lib/index";
 import * as A from "../lib/ast";
 import { fixedLayout } from "../lib/search";
+import { PatternRangeIndex } from "../lib/output";
 import { dumpHexView, fieldPath, matchColor } from "./hexview";
 import { cStruct, exportLayout, printFormat } from "./layout";
 import { dumpPatternView } from "./treeview";
@@ -104,7 +105,7 @@ const HELP = [
 ];
 
 interface PatternSource { file: string; source: string; program: A.Program; host: R2Host; }
-interface Session extends PatternSource { instance?: PatternInstance; stale?: string; }
+interface Session extends PatternSource { instance?: PatternInstance; stale?: string; rangeIndex: PatternRangeIndex; }
 interface Placement { type: string; address: number; }
 
 interface PatternTarget {
@@ -426,7 +427,7 @@ function treeCommand(tail: string, out: Out): void {
   } else if (cursor !== undefined && targets.length) {
     const color = Number(r2.cmd("e scr.color").trim()) || 0;
     const views = targets.map((target) => ({ instance: currentInstance(target.session),
-      base: target.session.host.baseAddress, roots: targetPatterns(target) }));
+      base: target.session.host.baseAddress, roots: targetPatterns(target), rangeIndex: target.session.rangeIndex }));
     dumpPatternView(views, cursor, color, out.push);
   } else {
     const color = Number(r2.cmd("e scr.color").trim()) > 0;
@@ -458,14 +459,14 @@ function hexViewCommand(tail: string, out: Out): void {
   const matches: PatternMatch[] = [];
   const fields: (PatternJson & { file: string; path: string })[] = [];
   const stale: { file: string; error: string }[] = [];
-  for (const { instance, host, file, stale: error } of json || color ? sessions : []) {
+  for (const { instance, host, file, stale: error, rangeIndex } of json || color ? sessions : []) {
     if (!instance) {
       if (error) stale.push({ file, error });
       continue;
     }
     const base = host.baseAddress;
     quietly(host, () => {
-      for (const match of patternsInRange(instance, start - base, end - base)) {
+      for (const match of patternsInRange(instance, start - base, end - base, instance.patterns, rangeIndex)) {
         const absolute = { ...match, start: base + match.start, end: base + match.end };
         if (json) {
           fields.push({ file, path: fieldPath(match.path),
@@ -519,11 +520,12 @@ function load(file: string, includeDirs: string[], quiet = false): Session {
   host.quiet = quiet;
   const program = compile(src || "", host, file);
   host.baseAddress = programBase(program);
-  return { file, source, program, instance: evaluate(program, host), host };
+  return { file, source, program, instance: evaluate(program, host), host, rangeIndex: new PatternRangeIndex() };
 }
 
 function decodePlacement(source: PatternSource, placement: Placement): Session {
-  return { ...source, instance: decodeType(source.program, placement.type, source.host, placement.address - source.host.baseAddress) };
+  return { ...source, instance: decodeType(source.program, placement.type, source.host, placement.address - source.host.baseAddress),
+    rangeIndex: new PatternRangeIndex() };
 }
 
 /** Sessions to show: the given file (replacing the loaded ones) or all loaded. */
@@ -717,6 +719,7 @@ function refresh(out: Out, written = false): number {
   for (const session of sessions) {
     const { program, host, file } = session;
     loaded.set(annotationScope(session), session);
+    session.rangeIndex = new PatternRangeIndex();
     try {
       session.instance = quietly(host, () => evaluate(program, host));
       session.stale = undefined;

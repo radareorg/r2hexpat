@@ -143,7 +143,8 @@ export function dumpTree(inst: PatternInstance, print: (s: string) => void, opts
  * the top-level pattern down (array entries use their index).
  * Return false from `visit` to skip the children of a pattern.
  */
-export function walkPatterns(inst: PatternInstance, visit: (p: Pattern, path: string[]) => boolean | void, patterns = inst.patterns, range?: ByteRange): void {
+export function walkPatterns(inst: PatternInstance, visit: (p: Pattern, path: string[]) => boolean | void, patterns = inst.patterns,
+  range?: ByteRange, index?: PatternRangeIndex): void {
   const walk = (p: Pattern, path: string[]) => {
     if (p.hidden) return;
     if (visit(p, path) === false) return;
@@ -152,10 +153,21 @@ export function walkPatterns(inst: PatternInstance, visit: (p: Pattern, path: st
     } else if (p.kind === "array") {
       let first = 0, end = p.entryCount();
       const proto = p.proto;
-      if (range && proto && !proto.isComposite() && proto.kind !== "pointer") {
+      if (range && proto && hasLinearEntries(proto)) {
         if (!proto.size) return;
         first = Math.max(0, Math.floor((range.start - proto.offset) / proto.size));
         end = Math.min(end, Math.ceil((range.end - proto.offset) / proto.size));
+      }
+      if (range && index && !proto && p.children && end > RANGE_BLOCK_SIZE) {
+        const children = p.children;
+        const blocks = index.blocks(children);
+        for (let b = 0; b < blocks.length; b++) {
+          const block = blocks[b];
+          if (block.start >= range.end || block.end <= range.start) continue;
+          const last = Math.min(end, (b + 1) * RANGE_BLOCK_SIZE);
+          for (let i = b * RANGE_BLOCK_SIZE; i < last; i++) walk(children[i], path.concat(String(i)));
+        }
+        return;
       }
       for (let i = first; i < end; i++) walk(p.entry(i)!, path.concat(String(i)));
     } else if (p.isComposite() && !p.sealed) {
@@ -166,6 +178,62 @@ export function walkPatterns(inst: PatternInstance, visit: (p: Pattern, path: st
 }
 
 interface ByteRange { start: number; end: number; }
+
+const RANGE_BLOCK_SIZE = 32;
+
+function hasLinearEntries(proto: Pattern): boolean {
+  return !proto.isComposite() && proto.kind !== "pointer";
+}
+
+function includeRange(bounds: ByteRange, { start, end }: ByteRange): void {
+  if (start < end) {
+    bounds.start = Math.min(bounds.start, start);
+    bounds.end = Math.max(bounds.end, end);
+  }
+}
+
+/**
+ * Bounds for blocks of materialized array entries, including out-of-line
+ * descendants. Reuse across queries and discard when the layout changes.
+ */
+export class PatternRangeIndex {
+  private arrays = new WeakMap<Pattern[], ByteRange[]>();
+
+  blocks(children: Pattern[]): ByteRange[] {
+    let blocks = this.arrays.get(children);
+    if (blocks) return blocks;
+    blocks = [];
+    for (let i = 0; i < children.length; i += RANGE_BLOCK_SIZE) {
+      const bounds = { start: Infinity, end: -Infinity };
+      const end = Math.min(children.length, i + RANGE_BLOCK_SIZE);
+      for (let j = i; j < end; j++) this.includePattern(bounds, children[j]);
+      blocks.push(bounds);
+    }
+    this.arrays.set(children, blocks);
+    return blocks;
+  }
+
+  private includePattern(bounds: ByteRange, p: Pattern): void {
+    if (p.hidden || p.kind === "padding" || p.attr("highlight_hidden")) return;
+    if (!p.local && p.section === MAIN_SECTION) includeRange(bounds, patternByteRange(p));
+    if (p.sealed) return;
+    if (p.kind === "pointer") {
+      if (p.pointee) this.includePattern(bounds, p.pointee);
+    } else if (p.proto) {
+      if (!hasLinearEntries(p.proto)) {
+        includeRange(bounds, { start: -Infinity, end: Infinity });
+      } else if (!p.proto.local && p.proto.section === MAIN_SECTION && p.proto.size > 0) {
+        includeRange(bounds, { start: p.proto.offset, end: p.proto.offset + p.proto.size * p.entryCount() });
+      }
+    } else if (p.children) {
+      if (p.kind === "array" && p.children.length > RANGE_BLOCK_SIZE) {
+        for (const block of this.blocks(p.children)) includeRange(bounds, block);
+      } else {
+        for (const child of p.children) this.includePattern(bounds, child);
+      }
+    }
+  }
+}
 
 export interface PatternMatch extends ByteRange {
   pattern: Pattern;
@@ -188,7 +256,8 @@ export function patternByteRange(p: Pattern): ByteRange {
 }
 
 /** Visible patterns intersecting [start, end) in the main section, in tree order. */
-export function patternsInRange(inst: PatternInstance, start: number, end: number, roots = inst.patterns): PatternMatch[] {
+export function patternsInRange(inst: PatternInstance, start: number, end: number, roots = inst.patterns,
+  index?: PatternRangeIndex): PatternMatch[] {
   if (end <= start) return [];
   const matches: PatternMatch[] = [];
   walkPatterns(inst, (pattern, path) => {
@@ -201,6 +270,6 @@ export function patternsInRange(inst: PatternInstance, start: number, end: numbe
     }
     // A placed member or pointee can lie outside its parent's range or section.
     return !pattern.sealed;
-  }, roots, { start, end });
+  }, roots, { start, end }, index);
   return matches;
 }

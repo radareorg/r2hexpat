@@ -11,10 +11,12 @@ export const BUILTIN_TYPES = new Set([
 
 // binary operator precedence, lowest first. Unlike C, the bitwise operators
 // bind tighter than comparisons: `x & 0x80 != 0` is `(x & 0x80) != 0`.
-const PREC: string[][] = [
+const PRECEDENCE = new Map<string, number>();
+const operators = [
   ["||"], ["^^"], ["&&"], ["==", "!="], ["<", ">", "<=", ">="],
   ["|"], ["^"], ["&"], ["<<", ">>"], ["+", "-"], ["*", "/", "%"],
 ];
+operators.forEach((ops, priority) => ops.forEach((op) => PRECEDENCE.set(op, priority)));
 const ASSIGN_OPS = new Set(["=", "+=", "-=", "*=", "/=", "%=", "<<=", ">>=", "&=", "|=", "^="]);
 const TYPE_DECLS = new Set(["struct", "union", "enum", "bitfield", "using"]);
 const STD_MODULES = new Map([
@@ -176,16 +178,16 @@ class Parser {
     }
     return c;
   }
-  parseBinary(level: number): A.Expr {
-    if (level >= PREC.length) return this.parseUnary();
-    let l = this.parseBinary(level + 1);
+  private parseBinary(minPrecedence: number): A.Expr {
+    let l = this.parseUnary();
     for (;;) {
       const p = this.peek();
-      if (p.k !== "op" || PREC[level].indexOf(p.t) < 0) break;
+      const precedence = p.k === "op" ? PRECEDENCE.get(p.t) : undefined;
+      if (precedence === undefined || precedence < minPrecedence) break;
       if (this.noGt && (p.t === ">" || p.t === ">=" || p.t === ">>")) break;
       if (this.noBor && p.t === "|") break;
       this.i++;
-      const r = this.parseBinary(level + 1);
+      const r = this.parseBinary(precedence + 1);
       l = { k: "bin", op: p.t, l, r, loc: this.loc(p) };
     }
     return l;

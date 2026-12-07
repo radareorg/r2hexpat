@@ -81,6 +81,12 @@ const MAX_DEPTH = 256;
 
 export function isBuiltinType(n: string): boolean { return n in INT_TYPES || n in OTHER_TYPES; }
 
+function builtinType(name: string, be: boolean | undefined): CType | undefined {
+  const size = INT_TYPES[name] ?? OTHER_TYPES[name];
+  if (size === undefined) return undefined;
+  return { t: "builtin", name: name[0] === "i" ? "s" + name.substr(1) : name, size, be };
+}
+
 export class PatternInstance {
   cursor = 0;
   patterns: Pattern[] = [];                  // top-level placed patterns
@@ -265,20 +271,11 @@ export class PatternInstance {
 
   // ------------------------------------------------------------------ types
   resolveType(ta: A.TypeApp): CType {
-    const f = this.curFrame;
     const be = ta.endian === "be" ? true : ta.endian === "le" ? false : undefined;
-    const withEndian = (c: CType): CType => (be === undefined ? c : { ...c, be } as CType);
-    for (let fr: Frame | undefined = f; fr; fr = undefined) {
-      if (fr.binds.has(ta.name)) {
-        const b = fr.binds.get(ta.name);
-        if (b instanceof TypeValue) return withEndian(b.t);
-      }
-    }
-    if (isBuiltinType(ta.name)) {
-      let name = ta.name;
-      if (name[0] === "i") name = "s" + name.substr(1);
-      return { t: "builtin", name, size: INT_TYPES[ta.name] ?? OTHER_TYPES[ta.name], be };
-    }
+    const binding = this.curFrame.binds.get(ta.name);
+    if (binding instanceof TypeValue) return be === undefined ? binding.t : { ...binding.t, be };
+    const builtin = builtinType(ta.name, be);
+    if (builtin) return builtin;
     const decl = this.findType(ta.name);
     if (!decl) {
       if (this.host.types && this.host.types[ta.name]) {
@@ -301,7 +298,8 @@ export class PatternInstance {
       params.forEach((p, i) => { if (p.isValue) fr.root.vars.set(p.name, { v: args[i] }); });
       this.frames.push(fr);
       let r: CType;
-      try { r = withEndian(this.resolveType(decl.type)); } finally { this.frames.pop(); }
+      try { r = this.resolveType(decl.type); } finally { this.frames.pop(); }
+      if (be !== undefined) r = { ...r, be };
       // attributes on an alias (`using X = T [[format(...)]]`) apply to its instances
       if (decl.attrs) r = { ...r, attrs: (r.attrs || []).concat(decl.attrs) } as CType;
       return r;
@@ -465,6 +463,9 @@ export class PatternInstance {
   }
 
   private resolveInFrame(ta: A.TypeApp, ns: string[]): CType {
+    const be = ta.endian === "be" ? true : ta.endian === "le" ? false : undefined;
+    const builtin = builtinType(ta.name, be);
+    if (builtin) return builtin;
     const fr: Frame = { scope: new Scope(), root: new Scope(), kind: "alias", ns, binds: new Map() };
     this.frames.push(fr);
     try { return this.resolveType(ta); } finally { this.frames.pop(); }

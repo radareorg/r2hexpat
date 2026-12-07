@@ -161,6 +161,16 @@ exports. Apply it with `.hexpat-*`, including after unloading the patterns.
 Projects with older `hexpat.<field>` flags or address metadata need a one-time
 manual cleanup of those annotations.
 
+## Frida Luma patterns
+
+`patterns/luma/` contains Luma's ELF, Mach-O, and PE/COFF patterns and their
+[MIT license](patterns/luma/LICENSE.md). The files are copied verbatim from
+[Luma's `Patterns` directory at `a41bc8f`](https://github.com/frida/luma/tree/a41bc8f5bca7898013733fb2ee16e59877e22873/Patterns).
+
+These upstream patterns currently fail to load in r2hexpat. ELF needs the
+`std::mem::Endian` enum, Mach-O uses `signed` as a bitfield member name, and
+PE/COFF references a nested template type before its declaration.
+
 ## Pattern-colored hexdumps
 
 With the plugin loaded and a Game Boy ROM open in r2, run:

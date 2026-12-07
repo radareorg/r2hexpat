@@ -494,7 +494,7 @@ export class PatternInstance {
   private pushFrame(kind: Frame["kind"], pattern: Pattern | undefined, ns: string[], binds: Map<string, any>): Frame {
     const root = new Scope();
     const fr: Frame = { scope: root, root, pattern, kind, ns, binds };
-    binds.forEach((v, k) => { if (!(v instanceof TypeValue)) root.vars.set(k, { v, isConst: true }); });
+    if (binds.size) binds.forEach((v, k) => { if (!(v instanceof TypeValue)) root.vars.set(k, { v, isConst: true }); });
     this.frames.push(fr);
     if (this.frames.length > MAX_DEPTH) this.error("evaluation depth exceeded");
     return fr;
@@ -1427,16 +1427,20 @@ export class PatternInstance {
 
   // ------------------------------------------------------------------ functions
   callFn(fn: A.FnDecl, args: any[], loc: A.Loc): any {
-    const required = fn.params.filter((p) => !p.def && !p.pack).length;
-    const hasPack = fn.params.some((p) => p.pack);
-    if (args.length < required) this.error("too few arguments for function '" + fn.name + "': expected " + required + ", got " + args.length, loc);
-    if (!hasPack && args.length > fn.params.length) this.error("too many arguments for function '" + fn.name + "'", loc);
-    const caller = this.curFrame;
+    const params = fn.params;
+    if (args.length < params.length) {
+      let required = 0;
+      for (const p of params) if (!p.def && !p.pack) required++;
+      if (args.length < required) this.error("too few arguments for function '" + fn.name + "': expected " + required + ", got " + args.length, loc);
+    } else if (args.length > params.length && !params.some((p) => p.pack)) {
+      this.error("too many arguments for function '" + fn.name + "'", loc);
+    }
     const fr = this.pushFrame("fn", undefined, fn.ns, new Map());
     const saveCursor = this.cursor;
     if (++this.depth > this.evalDepth) { this.depth--; this.frames.pop(); this.error("evaluation depth exceeded", loc); }
     try {
-      fn.params.forEach((p, i) => {
+      for (let i = 0; i < params.length; i++) {
+        const p = params[i];
         let v: any;
         if (p.pack) v = new Pack(args.slice(i));
         else if (i < args.length) v = args[i];
@@ -1449,8 +1453,7 @@ export class PatternInstance {
           if (p.type && p.type.name !== "auto" && isBuiltinType(p.type.name) && !(v instanceof Pattern)) v = this.cast(p.type.name, v, loc);
         }
         if (p.name) fr.root.vars.set(p.name, { v, binding: !p.ref || !(v instanceof Pattern) });
-      });
-      void caller;
+      }
       const signal = this.execBlock(fn.body, fr, false);
       if (signal && signal.kind !== "return") this.error(signal.kind + " statement outside of a loop", loc);
       return signal?.value;

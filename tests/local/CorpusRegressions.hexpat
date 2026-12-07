@@ -63,3 +63,18 @@ std::assert(std::core::member_count(bytes) == 5, "break ends the array");
 struct OnlyOdd { u8 b; if (std::core::array_index() % 2 == 0) continue; };
 OnlyOdd odd[4] @ 0;
 std::assert(std::core::member_count(odd) == 2, "continue drops entries");
+
+fn return_from_nested_block() {
+    for (auto i = 0, i < 2, i += 1) {
+        while (true) {
+            try {
+                if (i == 0) break;
+                return 42;
+            } catch {
+                return -1;
+            }
+        }
+    }
+    return -2;
+};
+std::assert(return_from_nested_block() == 42, "return leaves nested loops and try");

@@ -125,14 +125,10 @@ export class PatternInstance {
   // ------------------------------------------------------------------ setup
   eval(): void {
     this.initialize();
-    try {
-      this.execBlock(this.program.body, this.global);
-    } catch (e) {
-      if (e instanceof Signal) {
-        if (e.kind !== "return") this.error(e.kind + " statement outside of a loop");
-        return;
-      }
-      throw e;
+    const signal = this.execBlock(this.program.body, this.global);
+    if (signal) {
+      if (signal.kind !== "return") this.error(signal.kind + " statement outside of a loop");
+      return;
     }
     const main = this.fns.get("main");
     if (main) this.callFn(main, [], main.loc);
@@ -514,10 +510,8 @@ export class PatternInstance {
       base.binds.forEach((v, k) => { if (!(v instanceof TypeValue)) fr.root.vars.set(k, { v, isConst: true }); });
       try {
         this.execInherited(base.decl, fr);
-        this.execBlock(base.decl.body, fr, false);
-      } catch (e) {
-        if (!(e instanceof Signal)) throw e;
-        this.pendingCtrl = e.kind;
+        const signal = this.execBlock(base.decl.body, fr, false);
+        if (signal) this.pendingCtrl = signal.kind;
       } finally { fr.binds = save; }
     }
   }
@@ -531,12 +525,9 @@ export class PatternInstance {
     fr.placeBase = placeBase;
     try {
       if (d.inherits) this.execInherited(d, fr);
-      try { this.execBlock(d.body, fr, false); }
-      catch (e) {
-        if (!(e instanceof Signal)) throw e;
-        // break / continue end the struct and propagate to the enclosing array
-        this.pendingCtrl = e.kind;
-      }
+      const signal = this.execBlock(d.body, fr, false);
+      // break / continue end the struct and propagate to the enclosing array
+      if (signal) this.pendingCtrl = signal.kind;
       if (p.kind === "union") {
         let max = 0;
         for (const m of p.children || []) if (!m.patternLocal && m.offset === start) max = Math.max(max, m.size);
@@ -578,11 +569,8 @@ export class PatternInstance {
     const fr = this.pushFrame("bitfield", p, d.ns, c.binds);
     fr.bit = { pos: startBit, mode };
     try {
-      try { this.execBlock(d.body, fr, false); }
-      catch (e) {
-        if (!(e instanceof Signal)) throw e;
-        this.pendingCtrl = e.kind;
-      }
+      const signal = this.execBlock(d.body, fr, false);
+      if (signal) this.pendingCtrl = signal.kind;
       const bits = fr.bit.pos - startBit;
       p.bits = bits;
       p.offset = mode.root + Math.floor(startBit / 8);
@@ -1264,7 +1252,7 @@ export class PatternInstance {
   }
 
   // ------------------------------------------------------------------ statements
-  execBlock(body: A.Stmt[], fr: Frame, newScope = true): void {
+  execBlock(body: A.Stmt[], fr: Frame, newScope = true): Signal | undefined {
     const save = fr.scope;
     if (newScope && fr.kind !== "global") fr.scope = new Scope(save);
     let index = 0;
@@ -1276,6 +1264,7 @@ export class PatternInstance {
           if (s.s === "decl") this.execDecl(s, fr);
           else {
             const branch = this.exec(s, fr);
+            if (branch instanceof Signal) return branch;
             if (branch && branch.length) {
               // Keep branch scopes on the evaluator stack. Nested binary
               // layouts already use the native stack for type construction.
@@ -1296,14 +1285,13 @@ export class PatternInstance {
         if (this.pendingCtrl) {
           const k = this.pendingCtrl;
           this.pendingCtrl = undefined;
-          if (fr.kind === "struct" || fr.kind === "bitfield") throw new Signal(k);
-          if (fr.kind === "global" && k === "return") throw new Signal("return");
+          if (fr.kind === "struct" || fr.kind === "bitfield" || (fr.kind === "global" && k === "return")) return new Signal(k);
         }
       }
     } finally { fr.scope = save; }
   }
 
-  private exec(s: A.Stmt, fr: Frame): A.Stmt[] | void {
+  private exec(s: A.Stmt, fr: Frame): A.Stmt[] | Signal | undefined {
     this.loc = s.loc;
     if (this.layoutOnly && (fr.kind === "struct" || fr.kind === "bitfield") && s.s !== "decl" && s.s !== "multi")
       this.error("search layouts require fixed declarations, not '" + s.s + "'", s.loc);
@@ -1317,30 +1305,30 @@ export class PatternInstance {
         let n = 0;
         while (this.truthy(this.evalExpr(s.cond))) {
           if (++n > 0x1000000) this.error("while loop exceeded iteration limit", s.loc);
-          try { this.execBlock(s.body, fr); }
-          catch (e) {
-            if (e instanceof Signal && e.kind === "break") break;
-            if (e instanceof Signal && e.kind === "continue") continue;
-            throw e;
+          const signal = this.execBlock(s.body, fr);
+          if (signal) {
+            if (signal.kind === "break") break;
+            if (signal.kind === "return") return signal;
           }
         }
         return;
       }
       case "for": {
         const save = fr.scope;
-        if (fr.kind !== "global") fr.scope = new Scope(save);
-        else fr.scope = new Scope(save);
+        fr.scope = new Scope(save);
         try {
-          if (s.init) this.exec(s.init, fr);
+          const init = s.init && this.exec(s.init, fr);
+          if (init instanceof Signal) return init;
           let n = 0;
           while (this.truthy(this.evalExpr(s.cond))) {
             if (++n > 0x1000000) this.error("for loop exceeded iteration limit", s.loc);
-            try { this.execBlock(s.body, fr); }
-            catch (e) {
-              if (e instanceof Signal && e.kind === "break") break;
-              if (!(e instanceof Signal && e.kind === "continue")) throw e;
+            const signal = this.execBlock(s.body, fr);
+            if (signal) {
+              if (signal.kind === "break") break;
+              if (signal.kind === "return") return signal;
             }
-            if (s.step) this.exec(s.step, fr);
+            const step = s.step && this.exec(s.step, fr);
+            if (step instanceof Signal) return step;
           }
         } finally { fr.scope = save; }
         return;
@@ -1349,26 +1337,24 @@ export class PatternInstance {
       case "try": {
         const cursor = this.cursor;
         const nchildren = fr.pattern && fr.pattern.children ? fr.pattern.children.length : 0;
-        try { this.execBlock(s.body, fr); }
+        try { return this.execBlock(s.body, fr); }
         catch (e) {
           if (!(e instanceof PatternError)) throw e;
           this.cursor = cursor;
           if (fr.pattern && fr.pattern.children) {
             for (const c of fr.pattern.children.splice(nchildren)) if (c.name) fr.root.vars.delete(c.name);
           }
-          this.execBlock(s.handler, fr);
+          return this.execBlock(s.handler, fr);
         }
-        return;
       }
-      case "return": throw new Signal("return", s.value ? this.evalExpr(s.value) : undefined);
-      case "break": throw new Signal("break");
-      case "continue": throw new Signal("continue");
+      case "return": return new Signal("return", s.value ? this.evalExpr(s.value) : undefined);
+      case "break": return new Signal("break");
+      case "continue": return new Signal("continue");
       case "block": return s.body;
       case "nsctx": {
         const save = fr.ns;
         fr.ns = s.ns;
-        try { this.execBlock(s.body, fr, false); } finally { fr.ns = save; }
-        return;
+        try { return this.execBlock(s.body, fr, false); } finally { fr.ns = save; }
       }
       case "fn":
         if (fr.kind !== "global") this.fns.set(s.name, s);
@@ -1465,14 +1451,9 @@ export class PatternInstance {
         if (p.name) fr.root.vars.set(p.name, { v, binding: !p.ref || !(v instanceof Pattern) });
       });
       void caller;
-      this.execBlock(fn.body, fr, false);
-      return undefined;
-    } catch (e) {
-      if (e instanceof Signal) {
-        if (e.kind === "return") return e.value;
-        this.error(e.kind + " statement outside of a loop", loc);
-      }
-      throw e;
+      const signal = this.execBlock(fn.body, fr, false);
+      if (signal && signal.kind !== "return") this.error(signal.kind + " statement outside of a loop", loc);
+      return signal?.value;
     } finally {
       this.depth--;
       this.frames.pop();

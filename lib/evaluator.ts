@@ -1010,28 +1010,20 @@ export class PatternInstance {
     const m = p.bitMode!;
     const mem = this.mem(p.section);
     const w = p.bits;
+    const mask = (1n << BigInt(w)) - 1n;
     if (m.order && m.order.size) {
       const nbytes = Math.ceil(m.order.size / 8);
-      const bytes = mem.read(m.root, nbytes);
-      let v = 0n;
-      if (m.be) for (let i = 0; i < nbytes; i++) v = (v << 8n) | BigInt(bytes[i]);
-      else for (let i = nbytes - 1; i >= 0; i--) v = (v << 8n) | BigInt(bytes[i]);
+      const v = readInteger(mem, m.root, nbytes, m.be, false);
       const shift = m.order.lsbFirst ? p.bitPos : m.order.size - p.bitPos - w;
-      return (v >> BigInt(shift)) & ((1n << BigInt(w)) - 1n);
+      return (v >> BigInt(shift)) & mask;
     }
     const first = Math.floor(p.bitPos / 8);
-    const nb = Math.ceil(((p.bitPos % 8) + w) / 8);
-    const bytes = mem.read(m.root + first, nb);
-    let v = 0n;
+    const skip = p.bitPos % 8;
+    const nbytes = Math.ceil((skip + w) / 8);
     const lsbFirst = m.order ? m.order.lsbFirst : !m.be;
-    for (let i = 0; i < w; i++) {
-      const k = (p.bitPos % 8) + i;
-      const byte = bytes[k >> 3];
-      const bitv = lsbFirst ? (byte >> (k & 7)) & 1 : (byte >> (7 - (k & 7))) & 1;
-      if (lsbFirst) v |= BigInt(bitv) << BigInt(i);
-      else v = (v << 1n) | BigInt(bitv);
-    }
-    return v;
+    const v = readInteger(mem, m.root + first, nbytes, !lsbFirst, false);
+    const shift = lsbFirst ? skip : nbytes * 8 - skip - w;
+    return (v >> BigInt(shift)) & mask;
   }
 
   private readInt(p: Pattern, signed: boolean): bigint {

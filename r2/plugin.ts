@@ -750,16 +750,10 @@ function refresh(out: Out, written = false): number {
     const recipe = annotationRecipes.get(settings.recipe);
     if (!recipe || recipe.scope !== scope || recipe.io !== io) continue;
     try {
-      let session: Session | undefined;
-      let selection: Pattern | undefined, path: string[] | undefined;
-      if ("placement" in recipe) {
-        session = decodePlacement(recipe.source, recipe.placement);
-      } else {
-        session = loaded.get(recipe.sessionScope);
-        if (!session) continue; // An unloaded source leaves its exported snapshot in r2.
-        path = recipe.path;
-        if (path && session.instance) selection = findPattern(session.instance, path);
-      }
+      const session = "placement" in recipe ? decodePlacement(recipe.source, recipe.placement) : loaded.get(recipe.sessionScope);
+      if (!session) continue; // An unloaded source leaves its exported snapshot in r2.
+      const path = "path" in recipe ? recipe.path : undefined;
+      const selection = path && session.instance ? findPattern(session.instance, path) : undefined;
       if (!session.instance || (path && !selection)) {
         clearAnnotations(scope);
         continue;

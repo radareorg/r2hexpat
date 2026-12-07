@@ -12,7 +12,9 @@ import { dumpHexView, fieldPath, matchColor } from "./hexview";
 import { cStruct, exportLayout, printFormat } from "./layout";
 import { dumpPatternView } from "./treeview";
 
-/** Host accessing r2 I/O (`p8`/`wx`), translated by a base address. */
+const ByteArray = Uint8Array as Uint8ArrayConstructor & { fromBase64?(data: string): Uint8Array };
+
+/** Host accessing r2 I/O, translated by a base address. */
 export class R2Host implements HexpatHost {
   includeDirs: string[] = [];
   constructor(private r2: R2JsBridge, public baseAddress = 0) {}
@@ -25,8 +27,19 @@ export class R2Host implements HexpatHost {
   }
 
   read(addr: number, size: number): Uint8Array {
+    const at = " @ " + (this.baseAddress + addr);
+    if (size > 0 && ByteArray.fromBase64) {
+      // Decode in QuickJS's native byte codec and keep r2's mapped/cached I/O.
+      const base64 = this.r2.cmd("p6e " + size + at);
+      try {
+        const bytes = ByteArray.fromBase64(base64);
+        if (bytes.length === size) return bytes;
+      } catch (e) {
+        if (!(e instanceof SyntaxError)) throw e;
+      }
+    }
     const out = new Uint8Array(size);
-    const hex = (this.r2.cmd("p8 " + size + " @ " + (this.baseAddress + addr)) || "").replace(/[^0-9a-fA-F]/g, "");
+    const hex = (this.r2.cmd("p8 " + size + at) || "").replace(/[^0-9a-fA-F]/g, "");
     for (let i = 0; i < size && i * 2 + 1 < hex.length; i++) out[i] = parseInt(hex.substr(i * 2, 2), 16);
     return out;
   }

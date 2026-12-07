@@ -1903,7 +1903,7 @@ fn fixedString(u64 address, u64 capacity) {
 };
 
 fn cstringLength(u64 address, u64 capacity) {
-    u64 length = 0;
+    auto length = 0;
     while (length < capacity && std::mem::read_unsigned(address + length, 1) != 0) {
         length = length + 1;
     }
@@ -1978,13 +1978,13 @@ struct SectionMapping {
 
 fn sectionContainingRva(u64 imageStart, u64 rva) {
     SectionMapping found;
-    u64 fileHeader = coffFileHeader(imageStart);
-    u32 count = std::mem::read_unsigned(fileHeader + 2, 2);
+    auto fileHeader = coffFileHeader(imageStart);
+    auto count = std::mem::read_unsigned(fileHeader + 2, 2);
     u64 header = fileHeader + 20 + std::mem::read_unsigned(fileHeader + 16, 2);
-    for (u32 i = 0, i < count, i = i + 1) {
-        u32 virtualSize = std::mem::read_unsigned(header + 8, 4);
-        u32 virtualAddress = std::mem::read_unsigned(header + 12, 4);
-        u32 rawSize = std::mem::read_unsigned(header + 16, 4);
+    for (auto i = 0, i < count, i = i + 1) {
+        auto virtualSize = std::mem::read_unsigned(header + 8, 4);
+        auto virtualAddress = std::mem::read_unsigned(header + 12, 4);
+        auto rawSize = std::mem::read_unsigned(header + 16, 4);
         if (rva >= virtualAddress && rva < virtualAddress + std::math::max(virtualSize, rawSize)) {
             found.virtualAddress = virtualAddress;
             found.rawPointer = std::mem::read_unsigned(header + 20, 4);

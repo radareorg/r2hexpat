@@ -2103,7 +2103,7 @@ fn enumName(str qualified) {
 };
 
 fn ulebLength(u64 address) {
-    u64 length = 1;
+    auto length = 1;
     while ((std::mem::read_unsigned(address + length - 1, 1) & 0x80) != 0) {
         length = length + 1;
     }
@@ -2111,9 +2111,9 @@ fn ulebLength(u64 address) {
 };
 
 fn ulebValue(u64 address) {
-    u128 value = 0;
-    u32 shift = 0;
-    u8 byte = 0x80;
+    auto value = 0;
+    auto shift = 0;
+    auto byte = 0x80;
     while ((byte & 0x80) != 0) {
         byte = std::mem::read_unsigned(address, 1);
         value = value | (u128(byte & 0x7f) << shift);
@@ -2125,8 +2125,8 @@ fn ulebValue(u64 address) {
 
 fn slebValue(u64 address) {
     s128 value = 0;
-    u32 shift = 0;
-    u8 byte = 0x80;
+    auto shift = 0;
+    auto byte = 0x80;
     while ((byte & 0x80) != 0) {
         byte = std::mem::read_unsigned(address, 1);
         value = value | (s128(byte & 0x7f) << shift);
@@ -2157,7 +2157,7 @@ fn fixedString(u64 address, u64 capacity) {
 };
 
 fn cstringLength(u64 address, u64 capacity) {
-    u64 length = 0;
+    auto length = 0;
     while (length < capacity && std::mem::read_unsigned(address + length, 1) != 0) {
         length = length + 1;
     }

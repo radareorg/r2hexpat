@@ -55,6 +55,9 @@ interface Frame {
 
 class Signal { constructor(public kind: "break" | "continue" | "return", public value?: any) {} }
 
+type MatchStmt = A.Stmt & { s: "match" };
+interface IntegerMatch { cases: Map<bigint, A.MatchCase>; fallback?: A.MatchCase; }
+
 export interface HostHooks {
   functions?: Record<string, (args: any[], ev: PatternInstance) => any>;
   types?: Record<string, (args: any[], ev: PatternInstance) => { kind: PKind; size: number }>;
@@ -78,6 +81,7 @@ const OTHER_TYPES: Record<string, number> = {
   float: 4, double: 8, float16: 2, char: 1, char16: 2, bool: 1, padding: 1, str: 0, auto: 0,
 };
 const MASK128 = (1n << 128n) - 1n;
+const MATCH_INDEX_LIMIT = 256;
 const MAX_DEPTH = 256;
 
 export function isBuiltinType(n: string): boolean { return n in INT_TYPES || n in OTHER_TYPES; }
@@ -104,6 +108,7 @@ export class PatternInstance {
   private types = new Map<string, A.TypeDecl>();
   private fns = new Map<string, A.FnDecl>();
   private enums = new Map<A.EnumDecl, EnumInfo>();
+  private integerMatches = new WeakMap<MatchStmt, IntegerMatch | null>();
   private endianStack: (boolean | undefined)[] = [];
   private depth = 0;
   arrayLimit = 0x10000;       // 0 disables the limit (like ImHex)
@@ -1363,8 +1368,40 @@ export class PatternInstance {
     }
   }
 
-  private matchBody(s: A.Stmt & { s: "match" }): A.Stmt[] | undefined {
-    const subj = s.subjects.map((e) => this.decay(this.evalExpr(e)));
+  /** Index small literal cases. Other matches keep their runtime comparisons. */
+  private indexIntegerMatch(s: MatchStmt): IntegerMatch | null {
+    const cases = new Map<bigint, A.MatchCase>();
+    let fallback: A.MatchCase | undefined;
+    for (const c of s.cases) {
+      if (!c.pats) { fallback ??= c; continue; }
+      if (c.pats.length !== 1 || c.pats[0].any) return null;
+      for (const alt of c.pats[0].alts) {
+        const lo = alt.lo.k === "lit" ? alt.lo.v : undefined;
+        const hi = alt.hi ? (alt.hi.k === "lit" ? alt.hi.v : undefined) : lo;
+        if (typeof lo !== "bigint" || typeof hi !== "bigint" || lo < 0n || lo > MASK128 ||
+            hi < 0n || hi > MASK128 || hi - lo >= BigInt(MATCH_INDEX_LIMIT)) return null;
+        for (let v = lo; v <= hi; v++) {
+          const previous = cases.get(v);
+          if (previous && previous !== c) return null;
+          cases.set(v, c);
+          if (cases.size > MATCH_INDEX_LIMIT) return null;
+        }
+      }
+    }
+    return { cases, fallback };
+  }
+
+  private matchBody(s: MatchStmt): A.Stmt[] | undefined {
+    const subj = s.subjects.length === 1 ? [this.decay(this.evalExpr(s.subjects[0]))] : s.subjects.map((e) => this.decay(this.evalExpr(e)));
+    const v = subj[0];
+    if (subj.length === 1 && typeof v === "bigint" && v >= 0n && v <= MASK128) {
+      let index = this.integerMatches.get(s);
+      if (index === undefined) {
+        index = this.indexIntegerMatch(s);
+        this.integerMatches.set(s, index);
+      }
+      if (index) return (index.cases.get(v) ?? index.fallback)?.body;
+    }
     let chosen: A.MatchCase | undefined;
     let def: A.MatchCase | undefined;
     for (const c of s.cases) {

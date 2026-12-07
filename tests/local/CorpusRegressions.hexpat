@@ -78,3 +78,11 @@ fn return_from_nested_block() {
     return -2;
 };
 std::assert(return_from_nested_block() == 42, "return leaves nested loops and try");
+
+fn wrapped_match(auto value) {
+    match (value) {
+        (0xffffffffffffffffffffffffffffffff): return true;
+        (_): return false;
+    }
+};
+std::assert(!wrapped_match(1) && wrapped_match(-1), "integer match retains wrapped equality");

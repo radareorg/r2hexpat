@@ -43,6 +43,24 @@ const OPS = [
   "+", "-", "*", "/", "%", "&", "|", "^", "~", "!", "=", "<", ">", "?",
   ",", ";", ":", "@", ".", "(", ")", "{", "}", "[", "]", "$",
 ];
+const OPS_BY_START = new Map<string, string[]>();
+for (const op of OPS) {
+  const group = OPS_BY_START.get(op[0]);
+  if (group) group.push(op);
+  else OPS_BY_START.set(op[0], [op]);
+}
+
+function isDigit(c: number): boolean { return c >= 48 && c <= 57; }
+function isIdentStart(c: number): boolean {
+  return (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95;
+}
+
+const HEX_LITERAL = /^0[xX]([0-9a-fA-F_']+)([uU]?)/;
+const BIN_LITERAL = /^0[bB]([01_']+)([uU]?)/;
+const OCT_LITERAL = /^0[oO]([0-7_']+)([uU]?)/;
+const FLOAT_SUFFIX = /^([0-9][0-9_']*)(\.)([fFdD])(?![a-zA-Z0-9_])/;
+const DEC_LITERAL = /^([0-9][0-9_']*)?(\.[0-9]+)?([eE][+-]?[0-9]+)?([uUfFdD]?)/;
+const DIGIT_SEPARATOR = /[_']/g;
 
 function utf8(cp: number): string {
   if (cp < 0x80) return String.fromCharCode(cp);
@@ -125,38 +143,42 @@ export function lex(src: string, srcName = "", firstLine = 1): Token[] {
       continue;
     }
     const col = i - lineStart + 1;
-    const push = (k: TokKind, t: string, v?: bigint | number) => toks.push({ k, t, v, line, col, src: srcName });
-    if (/[0-9]/.test(c)) {
+    const code = src.charCodeAt(i);
+    if (isDigit(code)) {
       let m: RegExpMatchArray | null;
+      let v: bigint | number;
       const rest = src.substr(i, 256);
-      if ((m = rest.match(/^0[xX]([0-9a-fA-F_']+)([uU]?)/))) {
-        push("num", m[0], BigInt("0x" + m[1].replace(/[_']/g, "")));
-      } else if ((m = rest.match(/^0[bB]([01_']+)([uU]?)/))) {
-        push("num", m[0], BigInt("0b" + m[1].replace(/[_']/g, "")));
-      } else if ((m = rest.match(/^0[oO]([0-7_']+)([uU]?)/))) {
-        push("num", m[0], BigInt("0o" + m[1].replace(/[_']/g, "")));
-      } else if ((m = rest.match(/^([0-9][0-9_']*)(\.)([fFdD])(?![a-zA-Z0-9_])/))) {
-        push("num", m[0], parseFloat(m[1].replace(/[_']/g, ""))); // `1.F`
-      } else if ((m = rest.match(/^([0-9][0-9_']*)?(\.[0-9]+)?([eE][+-]?[0-9]+)?([uUfFdD]?)/)) && m[0].length) {
-        const body = (m[1] || "").replace(/[_']/g, "") + (m[2] || "") + (m[3] || "");
+      if (c === "0" && (m = HEX_LITERAL.exec(rest))) {
+        v = BigInt("0x" + m[1].replace(DIGIT_SEPARATOR, ""));
+      } else if (c === "0" && (m = BIN_LITERAL.exec(rest))) {
+        v = BigInt("0b" + m[1].replace(DIGIT_SEPARATOR, ""));
+      } else if (c === "0" && (m = OCT_LITERAL.exec(rest))) {
+        v = BigInt("0o" + m[1].replace(DIGIT_SEPARATOR, ""));
+      } else if ((m = FLOAT_SUFFIX.exec(rest))) {
+        v = parseFloat(m[1].replace(DIGIT_SEPARATOR, "")); // `1.F`
+      } else {
+        m = DEC_LITERAL.exec(rest)!;
+        const body = (m[1] || "").replace(DIGIT_SEPARATOR, "") + (m[2] || "") + (m[3] || "");
         const suf = m[4].toLowerCase();
-        if (m[2] || m[3] || suf === "f" || suf === "d") push("num", m[0], parseFloat(body));
-        else push("num", m[0], BigInt(body));
+        v = m[2] || m[3] || suf === "f" || suf === "d" ? parseFloat(body) : BigInt(body);
       }
-      i += toks[toks.length - 1].t.length;
-      if (/[a-zA-Z_]/.test(src[i] || "")) err("invalid numeric literal suffix");
+      const t = m[0];
+      toks.push({ k: "num", t, v, line, col, src: srcName });
+      i += t.length;
+      if (isIdentStart(src.charCodeAt(i))) err("invalid numeric literal suffix");
       continue;
     }
-    if (/[a-zA-Z_]/.test(c)) {
-      let j = i;
+    if (isIdentStart(code)) {
+      let j = i + 1;
       for (;;) {
-        while (j < src.length && /[a-zA-Z0-9_]/.test(src[j])) j++;
-        if (src[j] === ":" && src[j + 1] === ":" && /[a-zA-Z_]/.test(src[j + 2] || "")) { j += 2; continue; }
+        let next = src.charCodeAt(j);
+        while (isIdentStart(next) || isDigit(next)) next = src.charCodeAt(++j);
+        if (src[j] === ":" && src[j + 1] === ":" && isIdentStart(src.charCodeAt(j + 2))) { j += 3; continue; }
         break;
       }
       const s = src.substring(i, j);
       i = j;
-      push(KEYWORDS.has(s) ? "kw" : "id", s);
+      toks.push({ k: KEYWORDS.has(s) ? "kw" : "id", t: s, line, col, src: srcName });
       continue;
     }
     if (c === '"') {
@@ -165,7 +187,7 @@ export function lex(src: string, srcName = "", firstLine = 1): Token[] {
       while (i < src.length && src[i] !== '"') s += litChar(false);
       if (i >= src.length) err("unterminated string literal");
       i++;
-      push("str", s);
+      toks.push({ k: "str", t: s, line, col, src: srcName });
       continue;
     }
     if (c === "'") {
@@ -173,14 +195,14 @@ export function lex(src: string, srcName = "", firstLine = 1): Token[] {
       const s = litChar(true);
       if (src[i] !== "'") err("invalid character literal");
       i++;
-      push("char", s, BigInt(s.charCodeAt(0)));
+      toks.push({ k: "char", t: s, v: BigInt(s.charCodeAt(0)), line, col, src: srcName });
       continue;
     }
-    let op = "";
-    for (const o of OPS) if (src.startsWith(o, i)) { op = o; break; }
-    if (!op) err("unexpected character '" + c + "'");
+    const ops = OPS_BY_START.get(c);
+    const op = ops && (ops.length === 1 ? ops[0] : ops.find((o) => src.startsWith(o, i)));
+    if (!op) throw new PatternError("unexpected character '" + c + "'", { line, col, src: srcName });
     i += op.length;
-    push("op", op);
+    toks.push({ k: "op", t: op, line, col, src: srcName });
   }
   toks.push({ k: "eof", t: "", line, col: i - lineStart + 1, src: srcName });
   return toks;
@@ -275,12 +297,20 @@ export function preprocess(src: string, name: string, resolve?: SourceResolver,
     // keep line numbers: inactive lines become empty
     chunk.push(active() ? raw : "");
     // naive block comment tracking (good enough for directive detection)
-    let k = 0;
-    while (k < raw.length) {
-      if (!inComment && raw.startsWith("//", k)) break;
-      if (!inComment && raw.startsWith("/*", k)) { inComment = true; k += 2; continue; }
-      if (inComment && raw.startsWith("*/", k)) { inComment = false; k += 2; continue; }
-      k++;
+    for (let k = 0; k < raw.length;) {
+      if (inComment) {
+        const close = raw.indexOf("*/", k);
+        if (close < 0) break;
+        inComment = false;
+        k = close + 2;
+      } else {
+        const open = raw.indexOf("/*", k);
+        if (open < 0) break;
+        const lineComment = raw.indexOf("//", k);
+        if (lineComment >= 0 && lineComment < open) break;
+        inComment = true;
+        k = open + 2;
+      }
     }
   }
   flush(lines.length + 1);

@@ -115,11 +115,10 @@ export class Pattern {
   /** Deep copy, relocated to `offset` (children shift by the same delta). */
   clone(offset = this.offset, section = this.section): Pattern {
     const delta = offset - this.offset;
-    const p = new Pattern(this.kind, this.typeName);
-    Object.assign(p, this);
+    const p: Pattern = Object.assign(Object.create(Pattern.prototype), this);
     p.offset = offset;
     p.section = section;
-    (p as any).byName = undefined;
+    p.byName = undefined;
     if (this.children) p.children = this.children.map((c) => { const cc = c.clone(c.offset + delta, section); cc.parent = p; return cc; });
     if (this.proto) p.proto = this.proto.clone(this.proto.offset + delta, section);
     if (this.entries) {

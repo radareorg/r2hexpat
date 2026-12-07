@@ -7,6 +7,7 @@ import { intN } from "./bigint";
 
 export interface Memory {
   read(addr: number, size: number): Uint8Array;
+  readPageInteger?(addr: number, size: number, be: boolean, signed: boolean): bigint | undefined;
   write?(addr: number, bytes: Uint8Array): void;
   invalidate?(): void;
   size(): number;
@@ -15,12 +16,29 @@ export interface Memory {
 const PAGE = 4096;
 interface Page { bytes: Uint8Array; view: DataView; }
 
-/** Read an integer without copying when it fits in a cached host page. */
-export function readInteger(memory: Memory, addr: number, size: number, be: boolean, signed: boolean): bigint {
-  if (memory instanceof HostMemory) {
-    const value = memory.readPageInteger(addr, size, be, signed);
-    if (value !== undefined) return value;
+function makePage(): Page {
+  const bytes = new Uint8Array(PAGE);
+  return { bytes, view: new DataView(bytes.buffer) };
+}
+
+function isPageInteger(offset: number, size: number): boolean {
+  return Number.isInteger(offset) && offset + size <= PAGE && (size === 1 || size === 2 || size === 4 || size === 8);
+}
+
+function readViewInteger(view: DataView, offset: number, size: number, be: boolean, signed: boolean): bigint | undefined {
+  const le = !be;
+  switch (size) {
+    case 1: return BigInt(signed ? view.getInt8(offset) : view.getUint8(offset));
+    case 2: return BigInt(signed ? view.getInt16(offset, le) : view.getUint16(offset, le));
+    case 4: return BigInt(signed ? view.getInt32(offset, le) : view.getUint32(offset, le));
+    case 8: return signed ? view.getBigInt64(offset, le) : view.getBigUint64(offset, le);
   }
+}
+
+/** Read an integer without copying when it fits in a memory page. */
+export function readInteger(memory: Memory, addr: number, size: number, be: boolean, signed: boolean): bigint {
+  const cached = memory.readPageInteger?.(addr, size, be, signed);
+  if (cached !== undefined) return cached;
   const bytes = memory.read(addr, size);
   let value = 0n;
   if (be) for (let i = 0; i < bytes.length; i++) value = (value << 8n) | BigInt(bytes[i]);
@@ -48,28 +66,17 @@ export class HostMemory implements Memory {
   private page(n: number): Page {
     let p = this.pages.get(n);
     if (!p) {
-      const bytes = new Uint8Array(PAGE);
+      p = makePage();
       const len = Math.min(PAGE, this.size() - n * PAGE);
-      if (len > 0) bytes.set(this.host.read(n * PAGE, len).subarray(0, len));
-      p = { bytes, view: new DataView(bytes.buffer) };
+      if (len > 0) p.bytes.set(this.host.read(n * PAGE, len).subarray(0, len));
       this.pages.set(n, p);
     }
     return p;
   }
 
   readPageInteger(addr: number, size: number, be: boolean, signed: boolean): bigint | undefined {
-    if (size !== 1 && size !== 2 && size !== 4 && size !== 8) return undefined;
     const pn = Math.floor(addr / PAGE), offset = addr - pn * PAGE;
-    if (offset + size > PAGE || !Number.isInteger(offset)) return undefined;
-    const { view } = this.page(pn);
-    const le = !be;
-    switch (size) {
-      case 1: return BigInt(signed ? view.getInt8(offset) : view.getUint8(offset));
-      case 2: return BigInt(signed ? view.getInt16(offset, le) : view.getUint16(offset, le));
-      case 4: return BigInt(signed ? view.getInt32(offset, le) : view.getUint32(offset, le));
-      case 8: return signed ? view.getBigInt64(offset, le) : view.getBigUint64(offset, le);
-    }
-    return undefined;
+    if (isPageInteger(offset, size)) return readViewInteger(this.page(pn).view, offset, size, be, signed);
   }
 
   /** Find the first zero byte up to the end of the host data. */
@@ -123,17 +130,24 @@ export class BufferMemory implements Memory {
 
 /** Sparse zero-initialized memory used as heap for local variables. */
 export class SparseMemory implements Memory {
-  private pages = new Map<number, Uint8Array>();
+  private pages = new Map<number, Page>();
   top = 0;
   size(): number { return this.top; }
   alloc(n: number): number { const a = this.top; this.top += Math.max(1, n); return a; }
+  readPageInteger(addr: number, size: number, be: boolean, signed: boolean): bigint | undefined {
+    const pn = Math.floor(addr / PAGE), offset = addr - pn * PAGE;
+    if (!isPageInteger(offset, size)) return undefined;
+    const p = this.pages.get(pn);
+    return p ? readViewInteger(p.view, offset, size, be, signed) : 0n;
+  }
+
   read(addr: number, size: number): Uint8Array {
     const out = new Uint8Array(Math.max(0, size));
     for (let done = 0; done < size;) {
       const a = addr + done, pn = Math.floor(a / PAGE), po = a - pn * PAGE;
       const n = Math.min(PAGE - po, size - done);
       const p = this.pages.get(pn);
-      if (p) out.set(p.subarray(po, po + n), done);
+      if (p) out.set(p.bytes.subarray(po, po + n), done);
       done += n;
     }
     return out;
@@ -143,8 +157,8 @@ export class SparseMemory implements Memory {
       const a = addr + done, pn = Math.floor(a / PAGE), po = a - pn * PAGE;
       const n = Math.min(PAGE - po, bytes.length - done);
       let p = this.pages.get(pn);
-      if (!p) { p = new Uint8Array(PAGE); this.pages.set(pn, p); }
-      p.set(bytes.subarray(done, done + n), po);
+      if (!p) { p = makePage(); this.pages.set(pn, p); }
+      p.bytes.set(bytes.subarray(done, done + n), po);
       done += n;
     }
     if (addr + bytes.length > this.top) this.top = addr + bytes.length;

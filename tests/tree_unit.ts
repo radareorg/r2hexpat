@@ -12,6 +12,7 @@ struct Header {
   padding[1];
   u8 secret [[hidden]];
   Inner closed [[sealed]];
+  str summary = "decoded";
 } [[color("1144AA")]];
 struct Array<T, auto Count> { T entries[Count]; };
 Header unrelated @ 10000;
@@ -34,14 +35,17 @@ fn main() { std::assert(false, "type decoder must not call main"); };
   const lines: string[] = [];
   dumpTree(inst, (line) => lines.push(line), { base: 0x1000 });
   const tree = lines.join("\n");
-  check(tree.includes('value (Header) @ 0x00001002 size=9 [[color("1144AA")]]'), "root row");
-  check(tree.includes('|- Details (Inner)') && tree.includes('|  `- word (u16) @ 0x00001003 = 4660 (0x1234)'), "nested tree");
+  check(lines[0] === '0x00001002 value (Header) size=9 [[color("1144AA")]]', "root row");
+  check(lines.some((line) => line.startsWith('0x00001003 |- Details (Inner)')) &&
+    lines.some((line) => line.startsWith('0x00001003 |  `- word (u16) = 4660 (0x1234)')), "nested tree");
+  check(lines.some((line) => line.startsWith('local      `- summary (str) = "decoded"')), "local row");
   check(tree.includes('tag(2)') && tree.includes('comment("entry count")'), "tree attributes");
-  check(!tree.includes("secret") && !tree.includes("word (u16) @ 0x00001009"), "hidden/sealed patterns");
+  check(!tree.includes("secret") && lines.filter((line) => line.includes("word (u16)")).length === 1, "hidden/sealed patterns");
   check(!tree.includes("\x1b"), "plain output contains ANSI escapes");
   const limited: string[] = [];
   dumpTree(inst, (line) => limited.push(line), { patterns: [root.member("data")!], maxEntries: 1, color: true });
-  check(limited[0].includes("\x1b[38;2;17;68;170m") && limited[2] === "`- ... (1 more entries)", "colored/limited tree");
+  check(limited[0].startsWith("0x00000005 \x1b[38;2;17;68;170m") &&
+    limited[2] === "           `- ... (1 more entries)", "colored/limited tree");
   inst.evaluateExpression("std::core::set_pattern_color(value.data, 0x00efcdab)");
   check(patternColor(root.member("data")!.entry(0)!) === "abcdef", "runtime ABGR color");
   check(toJson(inst)[0].children![2].color === "abcdef", "runtime color serialization");

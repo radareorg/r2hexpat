@@ -28,12 +28,12 @@ ERROR: Cannot write. Use `omp`, `io.cache` or reopen the file in rw with `oo+`
 -- writes re-evaluate layouts that depend on the data
 6 (0x6)
 9 (0x9)
-data (u8[5]) @ 0x00000004 size=5
-|- [0] (u8) @ 0x00000004 = 215 (0xd7)
-|- [1] (u8) @ 0x00000005 = 245 (0xf5)
-|- [2] (u8) @ 0x00000006 = 82 (0x52)
-|- [3] (u8) @ 0x00000007 = 200 (0xc8)
-`- [4] (u8) @ 0x00000008 = 131 (0x83)
+0x00000004 data (u8[5]) size=5
+0x00000004 |- [0] (u8) = 215 (0xd7)
+0x00000005 |- [1] (u8) = 245 (0xf5)
+0x00000006 |- [2] (u8) = 82 (0x52)
+0x00000007 |- [3] (u8) = 200 (0xc8)
+0x00000008 `- [4] (u8) = 131 (0x83)
 -- base addresses also apply to writes
 03000000
 value (u32) @ 0x00001000 = 3 (0x3)

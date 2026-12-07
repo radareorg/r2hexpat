@@ -107,18 +107,20 @@ export function patternColor(p: Pattern): string | undefined {
 
 /** Draw a tree with values, addresses and evaluated presentation attributes. */
 export function dumpTree(inst: PatternInstance, print: (s: string) => void, opts: TreeOptions = {}): void {
+  const base = opts.base || 0;
   const walk = (p: Pattern, prefix: string, branch: string): void => {
     const attrs = attributes(inst, p).filter((a) => !["color", "comment", "name"].includes(a.name));
     const presentation: [string, string | undefined][] = [["color", p.getColor()], ["comment", p.comment], ["name", p.displayName]];
     for (const [name, value] of presentation) {
       if (value !== undefined) attrs.push({ name, args: [value] });
     }
-    let line = inst.describePattern(p, opts.base || 0);
+    const address = p.local ? "local".padEnd(10) : "0x" + (base + p.offset).toString(16).padStart(8, "0");
+    let line = inst.describePattern(p, base, p.name, false);
     if (attrs.length) line += " [[" + attrs.map((a) => a.name + (a.args.length ? "(" +
       a.args.map((v) => JSON.stringify(v) || "null").join(", ") + ")" : "")).join(", ") + "]]";
     const rgb = opts.color ? patternColor(p) : undefined;
     if (rgb) line = "\x1b[38;2;" + [0, 2, 4].map((i) => parseInt(rgb.substring(i, i + 2), 16)).join(";") + "m" + line + "\x1b[0m";
-    print(prefix + branch + line);
+    print(address + " " + prefix + branch + line);
     if (p.sealed) return;
     let children: Pattern[] = [];
     let omitted = 0;
@@ -131,7 +133,7 @@ export function dumpTree(inst: PatternInstance, print: (s: string) => void, opts
     children = children.filter((c) => !c.hidden);
     const next = prefix + (branch ? branch === "`- " ? "   " : "|  " : "");
     children.forEach((c, i) => walk(c, next, i === children.length - 1 && !omitted ? "`- " : "|- "));
-    if (omitted) print(next + "`- ... (" + omitted + " more entries)");
+    if (omitted) print(" ".repeat(address.length + 1) + next + "`- ... (" + omitted + " more entries)");
   };
   for (const p of opts.patterns || inst.patterns) if (!p.hidden) walk(p, "", "");
 }

@@ -5,9 +5,9 @@ k hexpat/exports/06e34d4cfcdc8ba8=meta.5
 -- a typed edit rebuilds the tree, hexdump and applied scopes
 0x00000007  <ESC>[38;2;228;207;110m43<ESC>[0m  <ESC>[38;2;228;207;110mC<ESC>[0m
 5 (0x5)
-items (Entry[1]) @ 0x00000001 size=1
-`- [0] (Entry) @ 0x00000001 size=1
-   `- code (u8) @ 0x00000001 = 3 (0x3)
+0x00000001 items (Entry[1]) size=1
+0x00000001 `- [0] (Entry) size=1
+0x00000001    `- code (u8) = 3 (0x3)
 0x00000007  43  C
 {"addr":7,"size":1,"patterns":[]}
 0x00000000 5 hexpat.gen.066a9e50a055c5d9.record

@@ -71,8 +71,9 @@ for example `"hexpate header.value |= 8"` or `"hexpate header.value >= 3"`.
 
 ## Address-bound trees and flag colors
 
-`hexpatt` displays a type's fields as a tree with addresses, values, sizes
-and evaluated attributes, including `color`, `comment` and `name`:
+`hexpatt` displays a type's fields as a tree. Each row starts with its address
+or `local` and includes the field's value or size and evaluated attributes
+such as `color`, `comment` and `name`.
 
 ```text
 hexpatt -f types.hexpat Header @ 0x100

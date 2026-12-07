@@ -71,6 +71,7 @@ export class SearchPattern {
   private readonly memory: ScratchMemory;
   private readonly nodes = new Map<string, Pattern>();
   private readonly leaves = new Map<string, Pattern>();
+  private duplicatePaths = false;
   private values = new Map<string, Value>();
 
   constructor(program: A.Program, type: string, options: SearchOptions = {}) {
@@ -84,6 +85,7 @@ export class SearchPattern {
     const collect = (p: Pattern, path: string): void => {
       if (p.kind === "padding") return;
       if (p.offset < 0 || p.offset + p.size > this.size) throw new Error("field outside its search layout: " + path);
+      if (this.nodes.has(path)) this.duplicatePaths = true;
       this.nodes.set(path, p);
       if (p.kind === "array") {
         if (p.entryCount() > maxFields) throw new Error("search layout exceeds maximum field count " + maxFields);
@@ -146,13 +148,18 @@ export class SearchPattern {
 
   /** Remove constraints from a field, aggregate, or the whole instance. */
   unset(path = ""): this {
-    this.node(path);
-    for (const key of this.values.keys()) if (this.inside(key, path)) this.values.delete(key);
+    const p = this.node(path);
+    if (!path) this.values.clear();
+    else if (!this.duplicatePaths && !p.isComposite()) this.values.delete(path);
+    else for (const key of this.values.keys()) if (this.inside(key, path)) this.values.delete(key);
     return this;
   }
 
   state(path = ""): FieldState {
-    this.node(path);
+    const p = this.node(path);
+    if (!this.values.size) return "unset";
+    if (!path) return this.values.size === this.leaves.size ? "set" : "partial";
+    if (!this.duplicatePaths && !p.isComposite()) return this.values.has(path) ? "set" : "unset";
     let total = 0, defined = 0;
     for (const key of this.leaves.keys()) if (this.inside(key, path)) { total++; if (this.values.has(key)) defined++; }
     return !defined ? "unset" : defined === total ? "set" : "partial";
@@ -163,17 +170,21 @@ export class SearchPattern {
   get(path = ""): any {
     const p = this.node(path);
     if (!p.isComposite()) return this.values.get(path)?.value;
-    if (this.state(path) === "unset") return undefined;
+    if (!this.values.size || (this.duplicatePaths && this.state(path) === "unset")) return undefined;
     const out: any = p.kind === "array" ? [] : Object.create(null);
+    let found = false;
     if (p.kind === "array") {
-      for (let i = 0; i < p.entryCount(); i++) { const v = this.get(path + "[" + i + "]"); if (v !== undefined) out[i] = v; }
+      for (let i = 0; i < p.entryCount(); i++) {
+        const v = this.get(path + "[" + i + "]");
+        if (v !== undefined) { out[i] = v; found = true; }
+      }
     } else {
       for (const c of p.children || []) if (c.name && c.kind !== "padding") {
         const v = this.get(path ? path + "." + c.name : c.name);
-        if (v !== undefined) out[c.name] = v;
+        if (v !== undefined) { out[c.name] = v; found = true; }
       }
     }
-    return out;
+    return found || this.duplicatePaths ? out : undefined;
   }
 
   /** Evaluate constants, enum names and arithmetic without reading input data. */
@@ -298,8 +309,9 @@ export class SearchPattern {
   }
   toJSON(): any {
     const { bytes, mask } = this.encode();
+    const value = hex(bytes), bitmask = hex(mask);
     return { type: this.type, size: this.size, alignment: this.alignment, state: this.state(),
-      bytes: hex(bytes), mask: hex(mask), pattern: this.toR2(), fields: this.fields() };
+      bytes: value, mask: bitmask, pattern: value + ":" + bitmask, fields: this.fields() };
   }
 }
 

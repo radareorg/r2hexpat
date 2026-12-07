@@ -21,7 +21,7 @@ R2_PLUGSYS = $(shell r2 -H R2_LIBR_PLUGINS)
 
 all: $(OUT)
 
-$(OUT): r2/plugin.ts r2/hexview.ts r2/layout.ts r2/r2.d.ts $(LIB)
+$(OUT): r2/plugin.ts r2/hexview.ts r2/layout.ts r2/treeview.ts r2/r2.d.ts $(LIB)
 	$(BUNDLE) r2/plugin.ts
 
 tests/unit.js: tests/unit.ts tests/search_unit.ts tests/magic_unit.ts tests/tree_unit.ts $(LIB)

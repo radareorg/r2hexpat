@@ -1,0 +1,42 @@
+-- loaded struct, default selection follows seek
+0x00000000   header (Header) size=5
+0x00000000     Magic (char[2]) = "AB"
+0x00000002 >   length (u8) = 67 (0x43)
+0x00000003     skipped (u8) = 68 (0x44)
+0x00000000   header (Header) size=5
+0x00000000     Magic (char[2]) = "AB"
+0x00000002     length (u8) = 67 (0x43)
+0x00000003     skipped (u8) = 68 (0x44)
+-- the cursor and the struct base are independent
+0x00000040   <ESC>[38;2;17;68;170mvalue (Header) size=5<ESC>[0m
+0x00000040   <ESC>[38;2;255;0;0m  count (u8) = 2 (0x2)<ESC>[0m
+0x00000041   <ESC>[38;2;0;255;0m  Details (Inner) size=2<ESC>[0m
+0x00000041 > <ESC>[7m    word (u16) = 4660 (0x1234)<ESC>[0m
+0x00000043   <ESC>[38;2;17;68;170m  data (u8[2]) size=2<ESC>[0m
+0x00000043   <ESC>[38;2;17;68;170m    [0] (u8) = 170 (0xaa)<ESC>[0m
+0x00000044   <ESC>[38;2;17;68;170m    [1] (u8) = 187 (0xbb)<ESC>[0m
+-- an overlapping union selects the smallest leaf
+0x00000008   payload (Payload) size=2
+0x00000008     word (u16) = 8721 (0x2211)
+0x00000008 >   tag (u8) = 17 (0x11)
+0x00000008   payload (Payload) size=2
+0x00000008 >   word (u16) = 8721 (0x2211)
+0x00000008     tag (u8) = 17 (0x11)
+-- an array scrolls to the selected entry
+0x00000010   bytes (u8[16]) size=16
+             ... (8 earlier)
+0x00000018     [8] (u8) = 8 (0x8)
+0x00000019     [9] (u8) = 9 (0x9)
+0x0000001a     [10] (u8) = 10 (0xa)
+0x0000001b     [11] (u8) = 11 (0xb)
+0x0000001c >   [12] (u8) = 12 (0xc)
+0x0000001d     [13] (u8) = 13 (0xd)
+0x0000001e     [14] (u8) = 14 (0xe)
+0x0000001f     [15] (u8) = 15 (0xf)
+-- the view re-decodes an anchored type after edits
+0x00000040   value (Header) size=4
+0x00000040     count (u8) = 1 (0x1)
+0x00000041     Details (Inner) size=2
+0x00000041       word (u16) = 4369 (0x1111)
+0x00000043     data (u8[1]) size=1
+0x00000043 >     [0] (u8) = 144 (0x90)

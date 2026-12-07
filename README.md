@@ -22,6 +22,9 @@ make user-install
 
 r2 -q -i hexpat.r2.js -c 'hexpat demo/test.hexpat' /bin/ls
 
+See [worked examples](doc/examples.md) for visual cursor tracking, field edits,
+exports and masked searches.
+
 Commands (all output goes through r2's console, so `~grep` and `|` work):
 
 | command | description |
@@ -41,7 +44,7 @@ Commands (all output goes through r2's console, so `~grep` and `|` work):
 | `hexpatr` | refresh loaded layouts and applied annotations after external I/O edits |
 | `hexpatp[?+=-ijl] ...` | build partial instances and masked search patterns (`hexpatp?` for help) |
 | `hexpatm [options] Type` | print a libmagic header decoder (`hexpatm?` for help) |
-| `hexpatt[j*] [options] [Type [address]\|pattern]` | view a type at an address or a loaded pattern as a tree, JSON or r2 commands (`hexpatt?` for help) |
+| `hexpatt[j*v] [options] [Type [address]\|pattern]` | view a type at an address or a loaded pattern as a tree, JSON, r2 commands or a cursor-aware view (`hexpatt?` for help) |
 | `hexpatx[j] [length]` | colored hexdump or JSON field lookup at the current seek (`hexpatx?` for help) |
 | `hexpats [file]` | one-line summary (types with their field count, enums, functions, patterns, size) or the error, meant for status bars |
 | `hexpat?` | help |
@@ -181,6 +184,12 @@ and hidden fields leave gaps.
 full path, byte range, decoded value and comment where available. Overlapping
 union members and bitfield fields appear together. Both commands use the
 loaded layout and leave flags and address metadata untouched.
+
+### Follow the hex cursor
+
+`hexpattv` shows field addresses and values and highlights the field under
+the cursor. Use it as the visual right column or as a panel alongside the
+hex view. See the [cursor and Panels walkthrough](doc/examples.md#follow-a-struct-in-the-hexdump).
 
 ## Search patterns
 

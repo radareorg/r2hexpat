@@ -14,7 +14,7 @@ Usage: hexpat[?+-jl*esprmtx] [args]  # ImHex pattern language
 | hexpatr                      refresh loaded layouts and applied annotations from current bytes
 | hexpatp[?+=-ijl] ...         create partial instances and masked search patterns (hexpatp? for help)
 | hexpatm [options] Type       print a libmagic decoder for a fixed type (hexpatm? for help)
-| hexpatt[j*] [options] [Type [address]|pattern]  view a type at an address or a loaded pattern as a tree
+| hexpatt[j*v] [options] [Type [address]|pattern]  view a type at an address or a loaded pattern as a tree
 | hexpatx[j?] [length]         color a hexdump or inspect patterns at the current seek
 | hexpat?                      show this help
 | options: -q (evaluate only), -I dir (add #include / import search path)

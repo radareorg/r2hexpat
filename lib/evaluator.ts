@@ -1872,10 +1872,10 @@ export class PatternInstance {
   }
 
   /** One pattern row, shared by the indented dump and the metadata tree. */
-  describePattern(p: Pattern, base = 0, name = p.name): string {
+  describePattern(p: Pattern, base = 0, name = p.name, showAddress = true): string {
     const addr = p.local ? "local" : "0x" + (base + p.offset).toString(16).padStart(8, "0");
     const type = p.kind === "bitfield_field" ? p.typeName + ":" + p.bits : p.typeName;
-    const line = (p.displayName || name) + " (" + type + ") @ " + addr;
+    const line = (p.displayName || name) + " (" + type + ")" + (showAddress ? " @ " + addr : "");
     if (p.kind === "pointer") return line + " = " + fmtInt(this.value(p) as bigint);
     if ((p.isComposite() && !p.formatFn && !p.transformFn) || p.kind === "padding") return line + " size=" + p.size;
     return line + " = " + this.dumpValue(p);

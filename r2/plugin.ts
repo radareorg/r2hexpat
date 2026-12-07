@@ -9,6 +9,7 @@ import * as A from "../lib/ast";
 import { fixedLayout } from "../lib/search";
 import { dumpHexView, fieldPath, matchColor } from "./hexview";
 import { cStruct, exportLayout, printFormat } from "./layout";
+import { dumpPatternView } from "./treeview";
 
 /** Host accessing r2 I/O (`p8`/`wx`), translated by a base address. */
 export class R2Host implements HexpatHost {
@@ -95,7 +96,7 @@ const HELP = [
   "| hexpatr                      refresh loaded layouts and applied annotations from current bytes",
   "| hexpatp[?+=-ijl] ...         create partial instances and masked search patterns (hexpatp? for help)",
   "| hexpatm [options] Type       print a libmagic decoder for a fixed type (hexpatm? for help)",
-  "| hexpatt[j*] [options] [Type [address]|pattern]  view a type at an address or a loaded pattern as a tree",
+  "| hexpatt[j*v] [options] [Type [address]|pattern]  view a type at an address or a loaded pattern as a tree",
   "| hexpatx[j?] [length]         color a hexdump or inspect patterns at the current seek",
   "| hexpat?                      show this help",
   "| options: -q (evaluate only), -I dir (add #include / import search path)",
@@ -177,12 +178,14 @@ const EXPORT_HELP = [
 ];
 
 const TREE_HELP = [
-  "Usage: hexpatt[j*] [options] [Type [address]|pattern]  # address-bound pattern tree",
+  "Usage: hexpatt[j*v] [options] [Type [address]|pattern]  # address-bound pattern tree",
   "| hexpatt                       tree of loaded patterns, with values, colors and attributes",
   "| hexpatt pattern               tree of a loaded pattern (nested paths also work)",
   "| hexpatt [-f file] [-I dir] Type [address]  decode a type at an r2 address (default: current seek)",
   "| hexpattj ...                  JSON including color, comment, displayName and attributes",
   "| hexpatt* [--meta] ...         export flags, colors and flag comments (use --meta for address metadata)",
+  "| hexpattv [-c addr] ...        address-first field view, highlighting the byte cursor (or seek)",
+  "| visual side column: e cmd.cprompt=hexpattv Header 0x100",
   "| types: last loaded file or -f file; only types and constants are loaded, not placements or main()",
   "| layouts: hexpat declarations, including data-dependent arrays; addresses honor base_address",
   "| examples: hexpatt -f demo/player.hexpat Player @ 0x100; hexpatt header",
@@ -218,21 +221,24 @@ function word(src: string): { value: string; rest: string } {
   return { value, rest: "" };
 }
 
-function patternOptions(src: string, allowAlignment = true, allowMetadata = false) {
-  const opts = { file: "", includeDirs: [] as string[], alignment: undefined as number | undefined, metadata: false, rest: src.trim() };
+function patternOptions(src: string, { alignment = true, metadata = false, cursor = false } = {}) {
+  const opts = { file: "", includeDirs: [] as string[], alignment: undefined as number | undefined, metadata: false, cursor: "", rest: src.trim() };
+  const allowed = ["-f", "--file", "-I"];
+  if (alignment) allowed.push("-a", "--align");
+  if (cursor) allowed.push("-c", "--cursor");
   while (opts.rest.startsWith("-")) {
     const flag = word(opts.rest);
-    if (allowMetadata && flag.value === "--meta") {
+    if (metadata && flag.value === "--meta") {
       opts.metadata = true;
       opts.rest = flag.rest;
       continue;
     }
-    const allowed = allowAlignment ? ["-f", "--file", "-I", "-a", "--align"] : ["-f", "--file", "-I"];
     if (!allowed.includes(flag.value)) throw new Error("unknown layout option '" + flag.value + "'");
     const arg = word(flag.rest);
     if (!arg.value) throw new Error("missing value for " + flag.value);
     if (flag.value === "-f" || flag.value === "--file") opts.file = arg.value;
     else if (flag.value === "-I") opts.includeDirs.push(arg.value);
+    else if (flag.value === "-c" || flag.value === "--cursor") opts.cursor = arg.value;
     else opts.alignment = Number(arg.value);
     opts.rest = arg.rest;
   }
@@ -371,13 +377,14 @@ function exportCommand(tail: string, out: Out): void {
 }
 
 function treeCommand(tail: string, out: Out): void {
-  const mode = tail[0] && "j*?".includes(tail[0]) ? tail[0] : "";
+  const mode = tail[0] && "j*v?".includes(tail[0]) ? tail[0] : "";
   const rest = (mode ? tail.substring(1) : tail).trim();
   if (mode === "?" || rest === "-h" || rest === "--help") {
     for (const line of TREE_HELP) out.push(line);
     return;
   }
-  const opts = patternOptions(rest, false, mode === "*"), arg = word(opts.rest);
+  const opts = patternOptions(rest, { alignment: false, metadata: mode === "*", cursor: mode === "v" }), arg = word(opts.rest);
+  const cursor = mode === "v" ? patternAddress(opts.cursor || "$$c") : undefined;
   let targets: PatternTarget[];
   if (!arg.value) {
     if (opts.file || opts.includeDirs.length) throw new Error("missing type; see hexpatt?");
@@ -416,6 +423,11 @@ function treeCommand(tail: string, out: Out): void {
     })));
   } else if (mode === "*") {
     annotationScript(targets, out, opts.metadata);
+  } else if (cursor !== undefined && targets.length) {
+    const color = Number(r2.cmd("e scr.color").trim()) || 0;
+    const views = targets.map((target) => ({ instance: currentInstance(target.session),
+      base: target.session.host.baseAddress, roots: targetPatterns(target) }));
+    dumpPatternView(views, cursor, color, out.push);
   } else {
     const color = Number(r2.cmd("e scr.color").trim()) > 0;
     for (const target of targets) {

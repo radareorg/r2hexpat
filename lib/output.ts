@@ -170,7 +170,7 @@ export interface PatternMatch extends ByteRange {
   path: string[];
 }
 
-function byteRange(p: Pattern): ByteRange {
+export function patternByteRange(p: Pattern): ByteRange {
   const mode = p.bitMode, order = mode?.order;
   const nested = p.kind === "bitfield" && mode &&
     (p.parent?.bitMode === mode || p.parent?.parent?.bitMode === mode);
@@ -186,19 +186,19 @@ function byteRange(p: Pattern): ByteRange {
 }
 
 /** Visible patterns intersecting [start, end) in the main section, in tree order. */
-export function patternsInRange(inst: PatternInstance, start: number, end: number): PatternMatch[] {
+export function patternsInRange(inst: PatternInstance, start: number, end: number, roots = inst.patterns): PatternMatch[] {
   if (end <= start) return [];
   const matches: PatternMatch[] = [];
   walkPatterns(inst, (pattern, path) => {
     if (pattern.attr("highlight_hidden") || pattern.kind === "padding") return false;
     if (!pattern.local && pattern.section === MAIN_SECTION && (pattern.kind !== "bitfield_field" || pattern.bits)) {
-      const bytes = byteRange(pattern);
+      const bytes = patternByteRange(pattern);
       if (bytes.start < bytes.end && bytes.start < end && bytes.end > start) {
         matches.push({ pattern, path, ...bytes });
       }
     }
     // A placed member or pointee can lie outside its parent's range or section.
     return !pattern.sealed;
-  }, inst.patterns, { start, end });
+  }, roots, { start, end });
   return matches;
 }

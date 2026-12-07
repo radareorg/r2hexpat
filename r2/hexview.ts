@@ -35,7 +35,7 @@ const ansi16 = [
   0x808080, 0xff0000, 0x00ff00, 0xffff00, 0x0000ff, 0xff00ff, 0x00ffff, 0xffffff,
 ];
 
-function foreground(rgb: string, mode: number): string {
+export function foreground(rgb: string, mode: number): string {
   const value = parseInt(rgb, 16);
   const red = value >> 16, green = (value >> 8) & 255, blue = value & 255;
   if (mode === 1) {
@@ -53,13 +53,17 @@ function foreground(rgb: string, mode: number): string {
   return "\x1b[38;2;" + red + ";" + green + ";" + blue + "m";
 }
 
+export function compareFields(a: PatternMatch, b: PatternMatch): number {
+  return b.path.length - a.path.length || (a.end - a.start) - (b.end - b.start);
+}
+
 function byteColors(matches: PatternMatch[], start: number, length: number, mode: number): string[] {
   if (!mode || !matches.length) return [];
   const colors: string[] = new Array(length);
   const cache = new Map<string, string>();
   const fields = matches.filter(({ pattern }) => !pattern.isComposite() || pattern.sealed);
   // Stable sort leaves exact ties in tree order. Use full ranges before clipping to the viewport.
-  fields.sort((a, b) => b.path.length - a.path.length || (a.end - a.start) - (b.end - b.start));
+  fields.sort(compareFields);
   for (const match of fields) {
     const rgb = matchColor(match);
     let color = cache.get(rgb);

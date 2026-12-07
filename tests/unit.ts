@@ -85,6 +85,15 @@ std::assert(std::mem::find_sequence_in_range(1, 0, sizeof($), 1, 2, 1) == 0x1000
 std::assert(std::mem::find_sequence_in_range(1, 0, 0x10003, 1, 2, 1) == -1, "match past end of range");
 `, new BufferHost(sequence));
 
+const stringData = new Uint8Array(2050).fill(0xff);
+stringData[0] = 0;
+stringData[1024] = 0x80;
+stringData[2049] = 0xe2;
+const stringInst = runHexpat("char text[2050] @ 0;", new BufferHost(stringData));
+const text = stringInst.value(stringInst.get("text")!);
+check(text.length === stringData.length && stringData.every((byte, i) => byte === text.charCodeAt(i)),
+  "byte strings preserve all code units across chunks");
+
 runHexpat(`
 import std.mem;
 be s64 big @ 8;

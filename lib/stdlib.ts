@@ -5,7 +5,7 @@ import { Chr } from "./ast";
 import type { PatternInstance } from "./evaluator";
 import { NOT_FOUND, fmtFloat } from "./evaluator";
 import { Pattern } from "./patterns";
-import { BufferMemory, readInteger } from "./memory";
+import { BufferMemory, byteString, readInteger } from "./memory";
 
 type Fn = (ev: PatternInstance, args: any[], loc: A.Loc) => any;
 
@@ -150,8 +150,7 @@ const BUILTINS: Record<string, Fn> = {
   "std::mem::read_signed": (ev, a) => readInt(ev, a, true),
   "std::mem::read_string": (ev, a) => {
     const b = ev.mem(a.length > 2 ? ev.userSection(ev.toInt(a[2])) : ev.section).read(Number(ev.toInt(a[0])), Number(ev.toInt(a[1])));
-    let s = ""; for (const x of b) s += String.fromCharCode(x);
-    return s;
+    return byteString(b);
   },
   "std::mem::create_section": (ev, a) => BigInt(ev.createSection(ev.toStr(ev.decay(a[0])))),
   "std::mem::delete_section": (ev, a) => { const id = ev.userSection(ev.toInt(a[0])); if (id > 0) ev.sections.delete(id); },

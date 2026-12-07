@@ -13,7 +13,7 @@ import { Chr } from "./ast";
 import { PatternError } from "./lexer";
 import { parseEvaluation, parseType } from "./parser";
 import { Pattern, PKind, EnumInfo, BitMode, MAIN_SECTION, HEAP_SECTION } from "./patterns";
-import { Memory, HostMemory, BufferMemory, SparseMemory, readInteger } from "./memory";
+import { Memory, HostMemory, BufferMemory, SparseMemory, byteString, readInteger } from "./memory";
 import { callBuiltin, formatString } from "./stdlib";
 
 export { Pattern };
@@ -1071,12 +1071,7 @@ export class PatternInstance {
         // a type imported from a file with a single variable decays to it
         if (p.imported && p.children && p.children.length === 1) return this.value(p.children[0]);
         return p;
-      case "string": {
-        const b = this.mem(p.section).read(p.offset, p.size);
-        let s = "";
-        for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]);
-        return s;
-      }
+      case "string": return byteString(this.mem(p.section).read(p.offset, p.size));
       case "wstring": {
         const b = this.mem(p.section).read(p.offset, p.size);
         let s = "";

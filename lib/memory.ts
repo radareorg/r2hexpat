@@ -16,6 +16,17 @@ export interface Memory {
 const PAGE = 4096;
 interface Page { bytes: Uint8Array; view: DataView; }
 
+/** Convert bytes to code units without UTF-8 decoding. */
+export function byteString(bytes: Uint8Array): string {
+  const chunkSize = 1024;
+  if (bytes.length <= chunkSize) return Reflect.apply(String.fromCharCode, undefined, bytes);
+  const chunks: string[] = [];
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    chunks.push(Reflect.apply(String.fromCharCode, undefined, bytes.subarray(i, i + chunkSize)));
+  }
+  return chunks.join("");
+}
+
 function makePage(): Page {
   const bytes = new Uint8Array(PAGE);
   return { bytes, view: new DataView(bytes.buffer) };

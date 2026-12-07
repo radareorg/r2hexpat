@@ -64,6 +64,16 @@ fn set_value(auto v) {
 `, new BufferHost(editData));
 
 function check(ok: boolean, msg: string): void { if (!ok) throw new Error(msg); }
+
+const terminated = new Uint8Array(4100).fill(0xff);
+terminated[4097] = 0;
+const nul = runHexpat("char text[] @ 4094; u8 rest[] @ 4097;", new BufferHost(terminated));
+check(nul.get("text")!.size === 4 && nul.get("rest")!.entryCount() === 1, "null scans include the terminator across pages");
+let noTerminator = false;
+try { runHexpat("char text[] @ 4098;", new BufferHost(terminated)); }
+catch (e) { noTerminator = e instanceof Error && e.message.includes("before a null-entry was found"); }
+check(noTerminator, "padding after the file is not a terminator");
+
 function fails(ev: typeof edit, src: string, message: string): void {
   try { ev.evaluateExpression(src); }
   catch (e) {

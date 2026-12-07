@@ -40,6 +40,18 @@ export class HostMemory implements Memory {
     }
     return p;
   }
+
+  /** Find the first zero byte up to the end of the host data. */
+  findZero(addr: number, end: number): number {
+    while (addr < end) {
+      const pn = Math.floor(addr / PAGE), base = pn * PAGE;
+      const index = this.page(pn).indexOf(0, addr - base);
+      if (index >= 0) return base + index < end ? base + index : -1;
+      addr = base + PAGE;
+    }
+    return -1;
+  }
+
   read(addr: number, size: number): Uint8Array {
     const out = new Uint8Array(Math.max(0, size));
     for (let done = 0; done < size;) {

@@ -13,7 +13,7 @@ import { Chr } from "./ast";
 import { PatternError } from "./lexer";
 import { parseEvaluation, parseType } from "./parser";
 import { Pattern, PKind, EnumInfo, BitMode, MAIN_SECTION, HEAP_SECTION } from "./patterns";
-import { Memory, BufferMemory, SparseMemory } from "./memory";
+import { Memory, HostMemory, BufferMemory, SparseMemory } from "./memory";
 import { callBuiltin, formatString } from "./stdlib";
 
 export { Pattern };
@@ -869,7 +869,8 @@ export class PatternInstance {
     const start = this.cursor;
     const section = this.section;
     const isMain = section === MAIN_SECTION;
-    const dataSize = this.mem(section).size();
+    const memory = this.mem(section);
+    const dataSize = memory.size();
     const elemName = c.t === "builtin" ? c.name : "";
     const staticElem = c.t === "builtin" || (c.t === "decl" && c.decl.s === "enum") || (c.t === "host");
     let proto: Pattern | undefined;
@@ -900,10 +901,14 @@ export class PatternInstance {
           count++;
           this.cursor += es;
         }
+      } else if (es === 1 && memory instanceof HostMemory && start >= 0 && Number.isSafeInteger(start)) {
+        const zero = memory.findZero(start, dataSize);
+        if (zero < 0) this.error("array expanded past end of the data before a null-entry was found");
+        count = zero - start + 1;
       } else {
         for (;;) {
           if (isMain && this.cursor + es > dataSize) this.error("array expanded past end of the data before a null-entry was found");
-          const b = this.mem(section).read(this.cursor, es);
+          const b = memory.read(this.cursor, es);
           this.cursor += es;
           count++;
           if (b.every((x) => x === 0)) break;

@@ -1793,7 +1793,8 @@ struct DynamicSection<Addr, auto Size> {
         SymbolTable<Addr, symbolCount> symbols @ symbolTable;
     }
     if (dynamicValue(base, count, entrySize, DynamicTagValue::StrTab) != 0) {
-        CString strings[while($ < stringTable + dynamicValue(base, count, entrySize, DynamicTagValue::StrSz))] @ stringTable;
+        u64 stringTableSize = dynamicValue(base, count, entrySize, DynamicTagValue::StrSz) [[hidden]];
+        CString strings[while($ < stringTable + stringTableSize)] @ stringTable;
     }
     if (dynamicValue(base, count, entrySize, DynamicTagValue::Rela) != 0) {
         u64 relaSize = dynamicValue(base, count, entrySize, DynamicTagValue::RelaSz);

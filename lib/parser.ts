@@ -16,6 +16,26 @@ const PREC: string[][] = [
   ["|"], ["^"], ["&"], ["<<", ">>"], ["+", "-"], ["*", "/", "%"],
 ];
 const ASSIGN_OPS = new Set(["=", "+=", "-=", "*=", "/=", "%=", "<<=", ">>=", "&=", "|=", "^="]);
+const TYPE_DECLS = new Set(["struct", "union", "enum", "bitfield", "using"]);
+const STD_MODULES = new Map([
+  ["std/mem", `namespace auto std::mem { enum Endian : u8 { Native = 0, Big = 1, Little = 2 }; }`],
+  ["std/core", `namespace auto std::core {
+    enum BitfieldOrder : u8 {
+      MostToLeastSignificant = 0, LeastToMostSignificant = 1, LeftToRight = 0, RightToLeft = 1
+    };
+  }`],
+  ["std/string", `namespace auto std::string {
+    struct NullString {
+      char data[while(std::mem::read_unsigned($, 1) != 0)];
+      char null_terminator;
+    } [[sealed, format("std::string::nullStringValue"), transform("std::string::nullStringValue")]];
+    fn nullStringValue(ref auto value) { return value.data; };
+  }`],
+]);
+
+function integerAlias(name: string): string {
+  return name === "signed" ? "s32" : name === "unsigned" ? "u32" : name;
+}
 
 interface ImportState { seen: Set<string>; resolve?: SourceResolver; pragmas: [string, string][]; defines: Map<string, string>; once: Set<string>; }
 
@@ -26,8 +46,16 @@ class Parser {
   private noGt = 0;   // inside template arguments: '>' closes the list
   private noBor = 0;  // inside match cases: '|' separates alternatives
   private toks: Token[];
+  private readonly forwardTemplates = new Set<string>();
   constructor(toks: Token[], private st: ImportState, private importAlias?: string) {
     this.toks = mergeScopes(toks);
+    // The evaluator hoists types. Recognize nested template applications before
+    // their declarations so `<` isn't parsed as a comparison in template arguments.
+    for (let i = 0; i + 2 < this.toks.length; i++) {
+      const keyword = this.toks[i], name = this.toks[i + 1], open = this.toks[i + 2];
+      if (keyword.k === "kw" && TYPE_DECLS.has(keyword.t) && name.k === "id" && open.k === "op" && open.t === "<")
+        this.forwardTemplates.add(name.t);
+    }
   }
 
   // ---- token helpers ----
@@ -48,7 +76,7 @@ class Parser {
 
   private qualify(name: string): string { return this.ns.length ? this.ns.join("::") + "::" + name : name; }
   private isTypeName(name: string): boolean {
-    if (BUILTIN_TYPES.has(name) || this.types.has(name)) return true;
+    if (BUILTIN_TYPES.has(integerAlias(name)) || this.types.has(name) || this.forwardTemplates.has(name)) return true;
     for (let n = this.ns.length; n > 0; n--) if (this.types.has(this.ns.slice(0, n).join("::") + "::" + name)) return true;
     return false;
   }
@@ -66,10 +94,8 @@ class Parser {
     if (this.acceptKw("be")) endian = "be";
     else if (this.acceptKw("le")) endian = "le";
     let name: string;
-    if (this.acceptKw("unsigned")) name = "u32";
-    else if (this.acceptKw("signed")) name = "s32";
-    else if (this.acceptKw("auto")) name = "auto";
-    else name = this.ident();
+    if (this.acceptKw("auto")) name = "auto";
+    else name = integerAlias(this.ident());
     const t: A.TypeApp = { name, endian, loc };
     if (this.isOp("<")) t.args = this.parseTemplateArgs();
     return t;
@@ -249,7 +275,7 @@ class Parser {
             this.expectOp(")");
             return r;
           }
-          case "be": case "le": case "unsigned": case "signed": {
+          case "be": case "le": {
             this.i--;
             const ty = this.parseType();
             if (this.isOp("(")) return { k: "call", name: ty.name, args: this.parseCallArgs(), targs: ty.args, endian: ty.endian, loc };
@@ -260,7 +286,7 @@ class Parser {
       case "id": {
         let targs: (A.TypeApp | A.Expr)[] | undefined;
         if (this.isOp("<") && this.isTypeName(t.t)) targs = this.parseTemplateArgs();
-        if (this.isOp("(")) return { k: "call", name: t.t, args: this.parseCallArgs(), targs, loc };
+        if (this.isOp("(")) return { k: "call", name: integerAlias(t.t), args: this.parseCallArgs(), targs, loc };
         if (targs) return { k: "type", t: { name: t.t, args: targs, loc }, loc };
         return { k: "id", name: t.t, loc };
       }
@@ -494,11 +520,10 @@ class Parser {
         out.push(d);
         return;
       }
-      if ((p.k === "kw" && (p.t === "signed" || p.t === "unsigned")) || (p.k === "id" && this.peek(1).k === "id" && this.isOp(":", 2))) {
-        let bitSign: "signed" | "unsigned" | undefined;
-        let type: A.TypeApp;
-        if (p.k === "kw") { this.i++; bitSign = p.t as any; type = { name: bitSign === "signed" ? "s128" : "u128", loc }; }
-        else type = this.parseType();
+      if (p.k === "id" && this.peek(1).k === "id" && this.isOp(":", 2)) {
+        const bitSign = p.t === "signed" || p.t === "unsigned" ? p.t : undefined;
+        const type = this.parseType();
+        if (bitSign) type.name = bitSign === "signed" ? "s128" : "u128";
         const name = this.ident();
         this.expectOp(":");
         const bits = this.parseExpr();
@@ -696,7 +721,10 @@ class Parser {
   }
 
   private importFile(path: string, loc: A.Loc, out: A.Stmt[], asType?: string, alias?: string): void {
-    const res = this.st.resolve ? this.st.resolve(path.replace(/::/g, "/"), loc.src) : undefined;
+    const resolvePath = path.replace(/::/g, "/");
+    let res = this.st.resolve?.(resolvePath, loc.src);
+    const builtin = res ? undefined : STD_MODULES.get(resolvePath);
+    if (builtin) res = { name: "<" + resolvePath + ">", src: builtin };
     if (!res) {
       // the std library is built in: tolerate `import std.io;` and friends
       if (/^(std|type|hex)\//.test(path) || /^(std|type|hex)$/.test(path)) return;

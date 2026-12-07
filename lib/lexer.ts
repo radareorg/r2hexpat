@@ -30,7 +30,7 @@ export class PatternError extends Error {
 const KEYWORDS = new Set([
   "struct", "union", "enum", "bitfield", "using", "namespace", "import", "fn",
   "if", "else", "while", "for", "match", "break", "continue", "return",
-  "be", "le", "const", "unsigned", "signed", "this", "parent", "true", "false",
+  "be", "le", "const", "this", "parent", "true", "false",
   "null", "sizeof", "addressof", "typenameof", "auto", "ref", "out", "in",
   "try", "catch", "from", "as",
 ]);

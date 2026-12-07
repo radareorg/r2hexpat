@@ -167,9 +167,14 @@ manual cleanup of those annotations.
 [MIT license](patterns/luma/LICENSE.md). The files are copied verbatim from
 [Luma's `Patterns` directory at `a41bc8f`](https://github.com/frida/luma/tree/a41bc8f5bca7898013733fb2ee16e59877e22873/Patterns).
 
-These upstream patterns currently fail to load in r2hexpat. ELF needs the
-`std::mem::Endian` enum, Mach-O uses `signed` as a bitfield member name, and
-PE/COFF references a nested template type before its declaration.
+Open the executable with `r2 -n` so the pattern reads file offsets. For example,
+to decode a Mach-O file with the local plugin bundle, run:
+
+```sh
+r2 -n -q -i hexpat.r2.js -c 'hexpat patterns/luma/macho.hexpat' /bin/ls
+```
+
+Use `elf.hexpat` for ELF files and `pe.hexpat` for PE executables and COFF objects.
 
 ## Pattern-colored hexdumps
 

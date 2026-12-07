@@ -253,6 +253,12 @@ const BUILTINS: Record<string, Fn> = {
     return new Chr(s.charCodeAt(i));
   },
   "std::string::substr": (ev, a) => ev.toStr(ev.decay(a[0])).substr(Number(ev.toInt(a[1])), Number(ev.toInt(a[2]))),
+  "std::string::starts_with": (ev, a) => ev.toStr(ev.decay(a[0])).startsWith(ev.toStr(ev.decay(a[1]))),
+  "std::string::replace": (ev, a) => {
+    const value = ev.toStr(ev.decay(a[0]));
+    const search = ev.toStr(ev.decay(a[1]));
+    return search ? value.split(search).join(ev.toStr(ev.decay(a[2]))) : value;
+  },
   "std::string::parse_int": (ev, a) => {
     const s = ev.toStr(ev.decay(a[0])).trim(), base = a.length > 1 ? Number(ev.toInt(a[1])) : 10;
     const m = s.match(/^([+-]?)(0[xX])?([0-9a-zA-Z]+)/);
@@ -288,6 +294,12 @@ const BUILTINS: Record<string, Fn> = {
   "std::math::asinh": math1(Math.asinh),
   "std::math::acosh": math1(Math.acosh),
   "std::math::atanh": math1(Math.atanh),
+  "std::math::max": (ev, a) => {
+    const lhs = ev.decay(a[0]), rhs = ev.decay(a[1]);
+    if (typeof lhs === "number" || typeof rhs === "number") return Math.max(ev.toFloat(lhs), ev.toFloat(rhs));
+    const left = ev.toInt(lhs), right = ev.toInt(rhs);
+    return left > right ? left : right;
+  },
   "std::math::accumulate": (ev, a) => {
     // (start, end, valueSize, section, operation: 0 add 1 mul 2 modulo 3 min 4 max, endian)
     const start = Number(ev.toInt(ev.decay(a[0]))), end = Number(ev.toInt(ev.decay(a[1])));

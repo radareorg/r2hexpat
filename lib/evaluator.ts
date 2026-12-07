@@ -504,6 +504,24 @@ export class PatternInstance {
     return fr;
   }
 
+  private execInherited(d: A.StructDecl, fr: Frame): void {
+    for (const inh of d.inherits || []) {
+      const base = this.resolveType(inh);
+      if (base.t !== "decl" || (base.decl.s !== "struct" && base.decl.s !== "union"))
+        this.error("can only inherit from structs", inh.loc);
+      const save = fr.binds;
+      fr.binds = base.binds;
+      base.binds.forEach((v, k) => { if (!(v instanceof TypeValue)) fr.root.vars.set(k, { v, isConst: true }); });
+      try {
+        this.execInherited(base.decl, fr);
+        this.execBlock(base.decl.body, fr, false);
+      } catch (e) {
+        if (!(e instanceof Signal)) throw e;
+        this.pendingCtrl = e.kind;
+      } finally { fr.binds = save; }
+    }
+  }
+
   private createStruct(c: CType & { t: "decl" }, d: A.StructDecl, placeBase?: number): Pattern {
     const p = this.newPattern(d.s === "union" ? "union" : "struct", c.display, 0, this.endian(c));
     p.parent = this.curFrame.pattern;
@@ -512,25 +530,13 @@ export class PatternInstance {
     if (this.layoutOnly) this.alignmentStack.push(this.attrOf(d.attrs, "packed") || this.attrOf(c.attrs, "packed") ? 1 : this.alignmentStack[this.alignmentStack.length - 1]);
     fr.placeBase = placeBase;
     try {
-      const run = (decl: A.StructDecl, binds: Map<string, any>) => {
-        for (const inh of decl.inherits || []) {
-          const pc = this.resolveType(inh);
-          if (pc.t !== "decl" || (pc.decl.s !== "struct" && pc.decl.s !== "union")) this.error("can only inherit from structs", inh.loc);
-          const save = fr.binds;
-          fr.binds = pc.binds;
-          pc.binds.forEach((v, k) => { if (!(v instanceof TypeValue)) fr.root.vars.set(k, { v, isConst: true }); });
-          try { run(pc.decl as A.StructDecl, pc.binds); } finally { fr.binds = save; }
-        }
-        fr.binds = binds;
-        try {
-          this.execBlock(decl.body, fr, false);
-        } catch (e) {
-          if (!(e instanceof Signal)) throw e;
-          // break / continue end the struct and propagate to the enclosing array
-          this.pendingCtrl = e.kind;
-        }
-      };
-      run(d, c.binds);
+      if (d.inherits) this.execInherited(d, fr);
+      try { this.execBlock(d.body, fr, false); }
+      catch (e) {
+        if (!(e instanceof Signal)) throw e;
+        // break / continue end the struct and propagate to the enclosing array
+        this.pendingCtrl = e.kind;
+      }
       if (p.kind === "union") {
         let max = 0;
         for (const m of p.children || []) if (!m.patternLocal && m.offset === start) max = Math.max(max, m.size);
@@ -658,34 +664,40 @@ export class PatternInstance {
 
   private execDecl(d: A.DeclStmt, fr: Frame): void {
     this.loc = d.loc;
+    const inStruct = fr.kind === "struct" || fr.kind === "bitfield";
+    if (this.layoutOnly && inStruct && (d.init || d.placement || d.section || d.isIn || d.isOut || (d.array && d.array.k !== "fixed")))
+      this.error("search layouts require fixed, contiguous fields", d.loc);
     if (d.bits !== undefined) { this.bitfieldField(d, fr); return; }
     const placed = d.placement !== undefined;
-    const inStruct = fr.kind === "struct" || fr.kind === "bitfield";
-    if (placed) { this.placedDecl(d, fr); return; }
-    if (d.pointer && !inStruct) this.error("pointers cannot be used as local variables", d.loc);
-    if (inStruct && d.init === undefined && !d.isIn && !d.isOut) { this.memberDecl(d, fr); return; }
-    this.localDecl(d, fr, inStruct);
-  }
-
-  /** Data member of a struct/union/bitfield at the cursor. */
-  private memberDecl(d: A.DeclStmt, fr: Frame): void {
-    const parent = fr.pattern!;
-    if (parent.kind === "union") this.cursor = parent.offset;
-    const start = this.cursor;
-    let p: Pattern;
-    if (fr.kind === "bitfield") {
-      // nested bitfields / arrays of them continue at the bit cursor
-      p = this.createDecl(d);
-    } else {
-      p = this.createDecl(d);
+    if (!placed) {
+      if (d.pointer && !inStruct) this.error("pointers cannot be used as local variables", d.loc);
+      if (!inStruct || d.init !== undefined || d.isIn || d.isOut) { this.localDecl(d, fr, inStruct); return; }
+      if (fr.pattern!.kind === "union") this.cursor = fr.pattern!.offset;
     }
-    if (this.layoutOnly && fr.kind === "struct") {
+    const start = this.cursor;
+    if (placed) this.enterPlacement(d, fr);
+    let p: Pattern;
+    try {
+      p = d.pointer || d.array ? this.createDecl(d) : this.create(this.resolveType(d.type), d.name, d.attrs);
+    } finally { if (placed) this.sectionStack.pop(); }
+    if (placed) {
+      if (fr.kind !== "global") this.cursor = start;
+      if (!inStruct) {
+        this.declare(d.name, { v: p }, fr.scope, d.loc);
+        if (fr.kind === "global") {
+          this.patterns.push(p);
+          if (d.name) this.variables.set(d.name, p);
+        }
+        return;
+      }
+    } else if (this.layoutOnly && fr.kind === "struct") {
+      const parent = fr.pattern!;
       const offset = parent.offset + Math.ceil((start - parent.offset) / p.alignment) * p.alignment;
       this.relocateLayout(p, offset - start);
       this.cursor = offset + p.size;
       parent.alignment = Math.max(parent.alignment, p.alignment);
     }
-    if (this.attrOf(d.attrs, "no_unique_address")) this.cursor = start;
+    if (!placed && this.attrOf(d.attrs, "no_unique_address")) this.cursor = start;
     this.addMember(fr, p, d);
   }
 
@@ -706,8 +718,7 @@ export class PatternInstance {
     parent.addChild(p);
   }
 
-  /** Variable with an `@` placement. */
-  private placedDecl(d: A.DeclStmt, fr: Frame): void {
+  private enterPlacement(d: A.DeclStmt, fr: Frame): void {
     const off = this.toInt(this.evalExpr(d.placement!));
     let section = this.section;
     if (d.section !== undefined) section = this.userSection(this.toInt(this.evalExpr(d.section)));
@@ -717,21 +728,8 @@ export class PatternInstance {
     if (section === MAIN_SECTION && (addr < 0 || addr > this.mem(MAIN_SECTION).size()))
       this.error("cannot place variable '" + d.name + "' at out of bounds address 0x" + addr.toString(16), d.loc);
     if (d.type.name === "str" && !d.array) this.error("variables of type 'str' cannot be placed in memory", d.loc);
-    const save = this.cursor;
     this.cursor = addr;
     this.sectionStack.push(section);
-    let p: Pattern;
-    try { p = this.createDecl(d); } finally { this.sectionStack.pop(); }
-    if (fr.kind === "global") {
-      // global placements move the cursor to the end of the placed variable
-      this.declare(d.name, { v: p }, fr.scope, d.loc);
-      this.patterns.push(p);
-      if (d.name) this.variables.set(d.name, p);
-    } else {
-      this.cursor = save;
-      if (fr.kind === "struct" || fr.kind === "bitfield") this.addMember(fr, p, d);
-      else this.declare(d.name, { v: p }, fr.scope, d.loc);
-    }
   }
 
   /** Local variable (heap), or pattern-local struct member when inStruct. */
@@ -1263,9 +1261,32 @@ export class PatternInstance {
   execBlock(body: A.Stmt[], fr: Frame, newScope = true): void {
     const save = fr.scope;
     if (newScope && fr.kind !== "global") fr.scope = new Scope(save);
+    let index = 0;
+    const parents: { body: A.Stmt[]; index: number; scope: Scope }[] = [];
     try {
-      for (const s of body) {
-        this.exec(s, fr);
+      for (;;) {
+        if (index < body.length) {
+          const s = body[index++];
+          if (s.s === "decl") this.execDecl(s, fr);
+          else {
+            const branch = this.exec(s, fr);
+            if (branch && branch.length) {
+              // Keep branch scopes on the evaluator stack. Nested binary
+              // layouts already use the native stack for type construction.
+              parents.push({ body, index, scope: fr.scope });
+              if (fr.kind !== "global") fr.scope = new Scope(fr.scope);
+              body = branch;
+              index = 0;
+              continue;
+            }
+          }
+        } else {
+          const parent = parents.pop();
+          if (!parent) break;
+          body = parent.body;
+          index = parent.index;
+          fr.scope = parent.scope;
+        }
         if (this.pendingCtrl) {
           const k = this.pendingCtrl;
           this.pendingCtrl = undefined;
@@ -1276,35 +1297,21 @@ export class PatternInstance {
     } finally { fr.scope = save; }
   }
 
-  private nested(body: A.Stmt[], fr: Frame): void {
-    // struct members declared in nested blocks still belong to the struct
-    this.execBlock(body, fr, true);
-  }
-
-  exec(s: A.Stmt, fr: Frame): void {
+  private exec(s: A.Stmt, fr: Frame): A.Stmt[] | void {
     this.loc = s.loc;
-    if (this.layoutOnly && (fr.kind === "struct" || fr.kind === "bitfield")) {
-      if (s.s !== "decl" && s.s !== "multi") this.error("search layouts require fixed declarations, not '" + s.s + "'", s.loc);
-      const decls = s.s === "decl" ? [s] : s.s === "multi" ? s.decls : [];
-      for (const d of decls) {
-        if (d.init || d.placement || d.section || d.isIn || d.isOut || (d.array && d.array.k !== "fixed"))
-          this.error("search layouts require fixed, contiguous fields", d.loc);
-      }
-    }
+    if (this.layoutOnly && (fr.kind === "struct" || fr.kind === "bitfield") && s.s !== "decl" && s.s !== "multi")
+      this.error("search layouts require fixed declarations, not '" + s.s + "'", s.loc);
     switch (s.s) {
       case "decl": this.execDecl(s, fr); return;
       case "multi": for (const d of s.decls) this.execDecl(d, fr); return;
       case "assign": this.execAssign(s.target, s.op, s.value); return;
       case "expr": this.evalExpr(s.e); return;
-      case "if":
-        if (this.truthy(this.evalExpr(s.cond))) this.nested(s.then, fr);
-        else if (s.else) this.nested(s.else, fr);
-        return;
+      case "if": return this.truthy(this.evalExpr(s.cond)) ? s.then : s.else;
       case "while": {
         let n = 0;
         while (this.truthy(this.evalExpr(s.cond))) {
           if (++n > 0x1000000) this.error("while loop exceeded iteration limit", s.loc);
-          try { this.nested(s.body, fr); }
+          try { this.execBlock(s.body, fr); }
           catch (e) {
             if (e instanceof Signal && e.kind === "break") break;
             if (e instanceof Signal && e.kind === "continue") continue;
@@ -1322,7 +1329,7 @@ export class PatternInstance {
           let n = 0;
           while (this.truthy(this.evalExpr(s.cond))) {
             if (++n > 0x1000000) this.error("for loop exceeded iteration limit", s.loc);
-            try { this.nested(s.body, fr); }
+            try { this.execBlock(s.body, fr); }
             catch (e) {
               if (e instanceof Signal && e.kind === "break") break;
               if (!(e instanceof Signal && e.kind === "continue")) throw e;
@@ -1332,29 +1339,29 @@ export class PatternInstance {
         } finally { fr.scope = save; }
         return;
       }
-      case "match": this.execMatch(s, fr); return;
+      case "match": return this.matchBody(s);
       case "try": {
         const cursor = this.cursor;
         const nchildren = fr.pattern && fr.pattern.children ? fr.pattern.children.length : 0;
-        try { this.nested(s.body, fr); }
+        try { this.execBlock(s.body, fr); }
         catch (e) {
           if (!(e instanceof PatternError)) throw e;
           this.cursor = cursor;
           if (fr.pattern && fr.pattern.children) {
             for (const c of fr.pattern.children.splice(nchildren)) if (c.name) fr.root.vars.delete(c.name);
           }
-          this.nested(s.handler, fr);
+          this.execBlock(s.handler, fr);
         }
         return;
       }
       case "return": throw new Signal("return", s.value ? this.evalExpr(s.value) : undefined);
       case "break": throw new Signal("break");
       case "continue": throw new Signal("continue");
-      case "block": this.nested(s.body, fr); return;
+      case "block": return s.body;
       case "nsctx": {
         const save = fr.ns;
         fr.ns = s.ns;
-        try { for (const x of s.body) this.exec(x, fr); } finally { fr.ns = save; }
+        try { this.execBlock(s.body, fr, false); } finally { fr.ns = save; }
         return;
       }
       case "fn":
@@ -1367,7 +1374,7 @@ export class PatternInstance {
     }
   }
 
-  private execMatch(s: A.Stmt & { s: "match" }, fr: Frame): void {
+  private matchBody(s: A.Stmt & { s: "match" }): A.Stmt[] | undefined {
     const subj = s.subjects.map((e) => this.decay(this.evalExpr(e)));
     let chosen: A.MatchCase | undefined;
     let def: A.MatchCase | undefined;
@@ -1390,8 +1397,7 @@ export class PatternInstance {
         chosen = c;
       }
     }
-    const body = chosen || def;
-    if (body) this.nested(body.body, fr);
+    return (chosen || def)?.body;
   }
 
   private execAssign(target: A.Expr, op: string, valueExpr: A.Expr): void {
@@ -1593,8 +1599,10 @@ export class PatternInstance {
 
   private evalTypeOp(e: A.Expr & { k: "typeop" }): any {
     let target: any;
-    if (e.t) target = new TypeValue(this.resolveType(e.t));
-    else if (e.e!.k === "dollar") {
+    if (e.t) {
+      const variable = !e.t.endian && !e.t.args ? this.findVar(e.t.name) : undefined;
+      target = variable ? variable.v : new TypeValue(this.resolveType(e.t));
+    } else if (e.e!.k === "dollar") {
       if (e.op === "sizeof") return BigInt(this.mem(this.section).size());
       if (e.op === "addressof") return 0n;
       target = this.dollar();

@@ -76,6 +76,15 @@ try { runHexpat("char text[] @ 4098;", new BufferHost(terminated)); }
 catch (e) { noTerminator = e instanceof Error && e.message.includes("before a null-entry was found"); }
 check(noTerminator, "padding after the file is not a terminator");
 
+const sequence = new Uint8Array(0x10010);
+sequence.set([1, 2, 1, 2, 1], 0xffff);
+runHexpat(`
+import std.mem;
+std::assert(std::mem::find_sequence_in_range(0, 0, sizeof($), 1, 2, 1) == 0xffff, "match crossing a scan block");
+std::assert(std::mem::find_sequence_in_range(1, 0, sizeof($), 1, 2, 1) == 0x10001, "overlapping second match");
+std::assert(std::mem::find_sequence_in_range(1, 0, 0x10003, 1, 2, 1) == -1, "match past end of range");
+`, new BufferHost(sequence));
+
 runHexpat(`
 import std.mem;
 be s64 big @ 8;

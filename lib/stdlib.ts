@@ -69,13 +69,21 @@ function findSequence(ev: PatternInstance, a: any[], seq: Uint8Array): bigint {
   const mem = ev.mem(ev.section);
   const to = Math.min(Number(ev.toInt(ev.decay(a[2]))), mem.size());
   if (!seq.length) return -1n;
-  const data = mem.read(from, Math.max(0, to - from));
+  const length = Math.max(0, to - from);
+  const block = from >= 0 ? Math.max(0x10000, seq.length) : length;
   let n = 0;
-  outer: for (let i = 0; i + seq.length <= data.length; i++) {
-    for (let j = 0; j < seq.length; j++) if (data[i + j] !== seq[j]) continue outer;
-    if (n++ === occ) return BigInt(from + i);
+  for (let offset = 0;; offset += block) {
+    // Include enough overlap to check matches that start at the end of the block.
+    const size = Math.min(length - offset, block + seq.length - 1);
+    const data = mem.read(from + offset, size);
+    const limit = Math.min(block, data.length - seq.length + 1);
+    for (let i = data.indexOf(seq[0]); i >= 0 && i < limit; i = data.indexOf(seq[0], i + 1)) {
+      let j = 1;
+      while (j < seq.length && data[i + j] === seq[j]) j++;
+      if (j === seq.length && n++ === occ) return BigInt(from + offset + i);
+    }
+    if (!(offset + size < length)) return -1n;
   }
-  return -1n;
 }
 
 /** std::time::Time packed into a u128 (sec, min, hour, mday, mon, s16 year, wday, u16 yday, isdst). */

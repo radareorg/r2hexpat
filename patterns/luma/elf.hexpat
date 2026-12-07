@@ -2260,7 +2260,7 @@ bitfield PointerEncoding {
     PointerFormat format : 4;
     PointerApplication application : 3;
     bool indirect : 1;
-};
+} [[bitfield_order(std::core::BitfieldOrder::LeastToMostSignificant, 8)]];
 
 enum PointerFormat : u8 {
     Absolute = 0x0,

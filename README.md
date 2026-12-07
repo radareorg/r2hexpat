@@ -163,9 +163,12 @@ manual cleanup of those annotations.
 
 ## Frida Luma patterns
 
-`patterns/luma/` contains Luma's ELF, Mach-O, and PE/COFF patterns and their
-[MIT license](patterns/luma/LICENSE.md). The files are copied verbatim from
-[Luma's `Patterns` directory at `a41bc8f`](https://github.com/frida/luma/tree/a41bc8f5bca7898013733fb2ee16e59877e22873/Patterns).
+`patterns/luma/` contains Luma's ELF, Mach-O, and PE/COFF patterns from
+revision `a41bc8f`. [Luma source](https://github.com/frida/luma/tree/a41bc8f5bca7898013733fb2ee16e59877e22873/Patterns)
+and [MIT license](patterns/luma/LICENSE.md).
+
+The ELF pattern specifies the bit order of `.eh_frame_hdr` pointer encodings
+for both little- and big-endian files.
 
 Open the executable with `r2 -n` so the pattern reads file offsets. For example,
 to decode a Mach-O file with the local plugin bundle, run:

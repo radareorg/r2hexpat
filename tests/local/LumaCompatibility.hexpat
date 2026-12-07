@@ -9,6 +9,8 @@ bitfield Flags {
 } [[bitfield_order(std::core::BitfieldOrder::LeastToMostSignificant, 8)]];
 Flags flags @ 0;
 std::assert(flags.signed && flags.magnitude == 0x44, "typed bitfield names and order");
+be Flags bigFlags @ 0;
+std::assert(bigFlags.signed && bigFlags.magnitude == 0x44, "explicit order on a big-endian bitfield");
 std::assert(signed(0xffffffff) == -1, "signed cast");
 
 struct Header {

@@ -30,11 +30,12 @@ export type CType =
 interface Var { v: any; isConst?: boolean; binding?: boolean; }
 
 class Scope {
-  vars = new Map<string, Var>();
+  private bindings?: Map<string, Var>;
   constructor(public parent?: Scope) {}
+  get vars(): Map<string, Var> { return this.bindings ??= new Map(); }
   find(name: string): Var | undefined {
     for (let s: Scope | undefined = this; s; s = s.parent) {
-      const v = s.vars.get(name);
+      const v = s.bindings?.get(name);
       if (v) return v;
     }
     return undefined;
@@ -1257,7 +1258,7 @@ export class PatternInstance {
     const save = fr.scope;
     if (newScope && fr.kind !== "global") fr.scope = new Scope(save);
     let index = 0;
-    const parents: { body: A.Stmt[]; index: number; scope: Scope }[] = [];
+    let parents: { body: A.Stmt[]; index: number; scope: Scope }[] | undefined;
     try {
       for (;;) {
         if (index < body.length) {
@@ -1269,7 +1270,7 @@ export class PatternInstance {
             if (branch && branch.length) {
               // Keep branch scopes on the evaluator stack. Nested binary
               // layouts already use the native stack for type construction.
-              parents.push({ body, index, scope: fr.scope });
+              (parents ??= []).push({ body, index, scope: fr.scope });
               if (fr.kind !== "global") fr.scope = new Scope(fr.scope);
               body = branch;
               index = 0;
@@ -1277,7 +1278,7 @@ export class PatternInstance {
             }
           }
         } else {
-          const parent = parents.pop();
+          const parent = parents?.pop();
           if (!parent) break;
           body = parent.body;
           index = parent.index;

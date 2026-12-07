@@ -37,7 +37,7 @@ export class Pattern {
   override: any;
   // composite
   children?: Pattern[];
-  private byName?: Map<string, Pattern>;
+  private memberIndex?: { children: Pattern[]; count: number; names: Map<string, Pattern> };
   // arrays: materialized entries, or a prototype for lazy static arrays
   count = 0;
   proto?: Pattern;
@@ -78,18 +78,30 @@ export class Pattern {
   }
 
   member(name: string): Pattern | undefined {
-    if (!this.children) return undefined;
-    if (!this.byName || this.byName.size !== this.children.length) {
-      this.byName = new Map();
-      for (const c of this.children) if (c.name && !this.byName.has(c.name)) this.byName.set(c.name, c);
+    const children = this.children;
+    if (!name || !children) return undefined;
+    if (children.length <= 8) {
+      for (let i = 0; i < children.length; i++) if (children[i].name === name) return children[i];
+      return undefined;
     }
-    return this.byName.get(name);
+    let index = this.memberIndex;
+    if (index?.children !== children || index.count !== children.length) {
+      const names = new Map<string, Pattern>();
+      for (const c of children) if (c.name && !names.has(c.name)) names.set(c.name, c);
+      this.memberIndex = index = { children, count: children.length, names };
+    }
+    return index.names.get(name);
+  }
+
+  rename(name: string): void {
+    this.name = name;
+    if (this.parent) this.parent.memberIndex = undefined;
   }
 
   addChild(c: Pattern): void {
     if (!this.children) this.children = [];
     this.children.push(c);
-    this.byName = undefined;
+    this.memberIndex = undefined;
   }
 
   entryCount(): number {
@@ -118,7 +130,7 @@ export class Pattern {
     const p: Pattern = Object.assign(Object.create(Pattern.prototype), this);
     p.offset = offset;
     p.section = section;
-    p.byName = undefined;
+    p.memberIndex = undefined;
     if (this.children) p.children = this.children.map((c) => { const cc = c.clone(c.offset + delta, section); cc.parent = p; return cc; });
     if (this.proto) p.proto = this.proto.clone(this.proto.offset + delta, section);
     if (this.entries) {

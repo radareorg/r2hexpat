@@ -107,5 +107,17 @@ Entry rows[96] @ 0;
     check(indexed.length === full.length && indexed.every((m, i) =>
       m.pattern === full[i].pattern && m.path.join(".") === full[i].path.join(".")), "indexed range matches at " + start);
   }
+
+  const memberLayout = runHexpat(`
+struct Members {
+  padding[1];
+  u8 first, second, third, fourth, fifth, sixth, seventh, eighth;
+};
+Members members @ 0;
+`, new BufferHost(arrayData));
+  const members = memberLayout.get("members")!;
+  const first = members.member("first");
+  memberLayout.evaluateExpression('std::core::set_display_name(members.first, "renamed")');
+  check(!!first && members.member("renamed") === first && !members.member("first"), "member index updates on rename");
   console.log("[test] Address-bound trees OK");
 }

@@ -224,7 +224,7 @@ const BUILTINS: Record<string, Fn> = {
     return at.args[i];
   },
   "std::core::get_attribute_value": (ev, a) => BUILTINS["std::core::get_attribute_argument"](ev, a, ev.loc),
-  "std::core::set_display_name": (ev, a) => { if (a[0] instanceof Pattern) a[0].name = ev.toStr(ev.decay(a[1])); },
+  "std::core::set_display_name": (ev, a) => { if (a[0] instanceof Pattern) a[0].rename(ev.toStr(ev.decay(a[1]))); },
   "std::core::set_pattern_comment": (ev, a) => { if (a[0] instanceof Pattern) a[0].comment = ev.toStr(ev.decay(a[1])); },
   "std::core::set_pattern_color": (ev, a) => {
     if (a[0] instanceof Pattern) {

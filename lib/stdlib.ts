@@ -5,7 +5,7 @@ import { Chr } from "./ast";
 import type { PatternInstance } from "./evaluator";
 import { NOT_FOUND, fmtFloat } from "./evaluator";
 import { Pattern } from "./patterns";
-import { BufferMemory } from "./memory";
+import { BufferMemory, readInteger } from "./memory";
 
 type Fn = (ev: PatternInstance, args: any[], loc: A.Loc) => any;
 
@@ -32,12 +32,8 @@ function readInt(ev: PatternInstance, args: any[], signed: boolean): bigint {
   const endian = args.length > 2 ? ev.toInt(args[2]) : 0n; // 0 native, 1 big, 2 little
   const section = args.length > 3 ? ev.userSection(ev.toInt(args[3])) : ev.section;
   if (size < 1 || size > 16) ev.error("invalid read size " + size);
-  const b = ev.mem(section).read(addr, size);
   const be = endian === 1n || (endian === 0n && ev.bigEndian);
-  let v = 0n;
-  if (be) for (let i = 0; i < size; i++) v = (v << 8n) | BigInt(b[i]);
-  else for (let i = size - 1; i >= 0; i--) v = (v << 8n) | BigInt(b[i]);
-  return signed ? intN(size * 8, v) : v;
+  return readInteger(ev.mem(section), addr, size, be, signed);
 }
 
 function section(ev: PatternInstance, v: any): BufferMemory {

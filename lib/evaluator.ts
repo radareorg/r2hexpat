@@ -13,7 +13,7 @@ import { Chr } from "./ast";
 import { PatternError } from "./lexer";
 import { parseEvaluation, parseType } from "./parser";
 import { Pattern, PKind, EnumInfo, BitMode, MAIN_SECTION, HEAP_SECTION } from "./patterns";
-import { Memory, HostMemory, BufferMemory, SparseMemory } from "./memory";
+import { Memory, HostMemory, BufferMemory, SparseMemory, readInteger } from "./memory";
 import { callBuiltin, formatString } from "./stdlib";
 
 export { Pattern };
@@ -1035,11 +1035,7 @@ export class PatternInstance {
   }
 
   private readInt(p: Pattern, signed: boolean): bigint {
-    const b = this.mem(p.section).read(p.offset, p.size);
-    let v = 0n;
-    if (p.be) for (let i = 0; i < b.length; i++) v = (v << 8n) | BigInt(b[i]);
-    else for (let i = b.length - 1; i >= 0; i--) v = (v << 8n) | BigInt(b[i]);
-    return signed ? intN(p.size * 8, v) : v;
+    return readInteger(this.mem(p.section), p.offset, p.size, p.be, signed);
   }
 
   private readScalar(p: Pattern, kind: string): any {
@@ -1547,8 +1543,7 @@ export class PatternInstance {
       case "index": {
         if (e.obj.k === "dollar") {
           const a = Number(uintN(64, this.toInt(this.decay(this.evalExpr(e.idx)))));
-          const b = this.mem(this.section).read(a, 1);
-          return BigInt(b[0]);
+          return readInteger(this.mem(this.section), a, 1, false, false);
         }
         let o = this.evalExpr(e.obj);
         const i = Number(this.toInt(this.decay(this.evalExpr(e.idx))));

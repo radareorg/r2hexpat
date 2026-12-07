@@ -3,6 +3,7 @@
  * the host data source (paged cache), std::mem sections and the heap.
  */
 import { HexpatHost } from "./host";
+import { intN } from "./bigint";
 
 export interface Memory {
   read(addr: number, size: number): Uint8Array;
@@ -12,10 +13,24 @@ export interface Memory {
 }
 
 const PAGE = 4096;
+interface Page { bytes: Uint8Array; view: DataView; }
+
+/** Read an integer without copying when it fits in a cached host page. */
+export function readInteger(memory: Memory, addr: number, size: number, be: boolean, signed: boolean): bigint {
+  if (memory instanceof HostMemory) {
+    const value = memory.readPageInteger(addr, size, be, signed);
+    if (value !== undefined) return value;
+  }
+  const bytes = memory.read(addr, size);
+  let value = 0n;
+  if (be) for (let i = 0; i < bytes.length; i++) value = (value << 8n) | BigInt(bytes[i]);
+  else for (let i = bytes.length - 1; i >= 0; i--) value = (value << 8n) | BigInt(bytes[i]);
+  return signed ? intN(size * 8, value) : value;
+}
 
 /** View of the host data with a page cache and optional write-through support. */
 export class HostMemory implements Memory {
-  private pages = new Map<number, Uint8Array>();
+  private pages = new Map<number, Page>();
   private _size = -1;
   write?: (addr: number, bytes: Uint8Array) => void;
   constructor(private host: HexpatHost) {
@@ -30,22 +45,38 @@ export class HostMemory implements Memory {
     if (this._size < 0) this._size = Math.max(0, this.host.size());
     return this._size;
   }
-  private page(n: number): Uint8Array {
+  private page(n: number): Page {
     let p = this.pages.get(n);
     if (!p) {
-      p = new Uint8Array(PAGE);
+      const bytes = new Uint8Array(PAGE);
       const len = Math.min(PAGE, this.size() - n * PAGE);
-      if (len > 0) p.set(this.host.read(n * PAGE, len).subarray(0, len));
+      if (len > 0) bytes.set(this.host.read(n * PAGE, len).subarray(0, len));
+      p = { bytes, view: new DataView(bytes.buffer) };
       this.pages.set(n, p);
     }
     return p;
+  }
+
+  readPageInteger(addr: number, size: number, be: boolean, signed: boolean): bigint | undefined {
+    if (size !== 1 && size !== 2 && size !== 4 && size !== 8) return undefined;
+    const pn = Math.floor(addr / PAGE), offset = addr - pn * PAGE;
+    if (offset + size > PAGE || !Number.isInteger(offset)) return undefined;
+    const { view } = this.page(pn);
+    const le = !be;
+    switch (size) {
+      case 1: return BigInt(signed ? view.getInt8(offset) : view.getUint8(offset));
+      case 2: return BigInt(signed ? view.getInt16(offset, le) : view.getUint16(offset, le));
+      case 4: return BigInt(signed ? view.getInt32(offset, le) : view.getUint32(offset, le));
+      case 8: return signed ? view.getBigInt64(offset, le) : view.getBigUint64(offset, le);
+    }
+    return undefined;
   }
 
   /** Find the first zero byte up to the end of the host data. */
   findZero(addr: number, end: number): number {
     while (addr < end) {
       const pn = Math.floor(addr / PAGE), base = pn * PAGE;
-      const index = this.page(pn).indexOf(0, addr - base);
+      const index = this.page(pn).bytes.indexOf(0, addr - base);
       if (index >= 0) return base + index < end ? base + index : -1;
       addr = base + PAGE;
     }
@@ -57,7 +88,7 @@ export class HostMemory implements Memory {
     for (let done = 0; done < size;) {
       const a = addr + done, pn = Math.floor(a / PAGE), po = a - pn * PAGE;
       const n = Math.min(PAGE - po, size - done);
-      out.set(this.page(pn).subarray(po, po + n), done);
+      out.set(this.page(pn).bytes.subarray(po, po + n), done);
       done += n;
     }
     return out;

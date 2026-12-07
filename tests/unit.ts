@@ -74,6 +74,15 @@ try { runHexpat("char text[] @ 4098;", new BufferHost(terminated)); }
 catch (e) { noTerminator = e instanceof Error && e.message.includes("before a null-entry was found"); }
 check(noTerminator, "padding after the file is not a terminator");
 
+runHexpat(`
+import std.mem;
+be s64 big @ 8;
+le u32 crossing @ 4094;
+std::assert(big == -2, "signed 64-bit page read");
+std::assert(std::mem::read_unsigned(8, 8, std::mem::Endian::Big) == 0xfffffffffffffffe, "unsigned 64-bit page read");
+std::assert(crossing == 0x00ffffff, "scalar at a page boundary");
+`, new BufferHost(terminated.map((b, i) => i === 15 ? 0xfe : b)));
+
 function fails(ev: typeof edit, src: string, message: string): void {
   try { ev.evaluateExpression(src); }
   catch (e) {
